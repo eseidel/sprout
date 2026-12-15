@@ -45,11 +45,13 @@ partial def exprCalls : Expr → List String
 partial def stmtCalls : Stmt → List String
   | .let_ _ e | .assign _ _ e | .expr e | .ret (some e) => exprCalls e
   | .if_ c t f => exprCalls c ++ t.flatMap stmtCalls ++ f.flatMap stmtCalls
+  | .for_ _ e b => exprCalls e ++ b.flatMap stmtCalls
   | .ret none => []
 
 partial def stmtAssigns : Stmt → List String
   | .assign x _ _ => [x]
   | .if_ _ t f => t.flatMap stmtAssigns ++ f.flatMap stmtAssigns
+  | .for_ _ _ b => b.flatMap stmtAssigns
   | _ => []
 
 def builtins : List String := ["str", "len", "rect", "text", "button", "group"]
@@ -124,6 +126,7 @@ partial def stmts (c : Ctx) (ind : String) : List Stmt → Except String (List S
       | .ret none => pure [s!"{ind}return ()"]
       | .ret (some e) => do pure [s!"{ind}return {← expr c e}"]
       | .expr _ => throw "call statements (inout) are not translated yet"
+      | .for_ .. => throw "for loops are not translated yet"
     pure (here ++ (← stmts c ind ss))
 
 def fnDef (c : Ctx) (f : Fn) : Except String String := do

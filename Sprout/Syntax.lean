@@ -47,6 +47,8 @@ inductive Stmt where
   | ret : Option Expr → Stmt
   /-- A call, for its effect on `inout` arguments. -/
   | expr : Expr → Stmt
+  /-- `for x in list { .. }` -/
+  | for_ : String → Expr → List Stmt → Stmt
   deriving Repr, Inhabited
 
 inductive Ty where
@@ -84,10 +86,16 @@ structure Program where
   /-- Promises about every reachable state: the English text, and the function
   (from `State` to `Bool`) that says it precisely. -/
   promises : List (String × String) := []
+  /-- The screen's width and height in pixels, if the app declares one. -/
+  screen : Option (Nat × Nat) := none
+  /-- Servers the app talks to (`uses bank;`). The platform hands it one capability for
+  each, in `ctx`. -/
+  uses : List String := []
   deriving Repr, Inhabited
 
 def Program.append (a b : Program) : Program :=
-  ⟨a.structs ++ b.structs, a.enums ++ b.enums, a.fns ++ b.fns, a.promises ++ b.promises⟩
+  ⟨a.structs ++ b.structs, a.enums ++ b.enums, a.fns ++ b.fns, a.promises ++ b.promises,
+    a.screen <|> b.screen, a.uses ++ b.uses⟩
 
 def Program.findFn (p : Program) (f : String) : Option Fn := p.fns.find? (·.name == f)
 def Program.findStruct (p : Program) (n : String) : Option StructDecl :=

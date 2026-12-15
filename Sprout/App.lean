@@ -44,4 +44,98 @@ def tap (p : Program) (st : Value) (pos : Pos) : M Value := do
     let (st', _) ← callFn p fuel "update" [st, msg] [false, false]
     pure st'
 
+/-! ## Servers and capabilities
+
+An app that `uses bank;` gets `ctx: Ctx`, a record holding one capability per server
+(`ctx.bank`), and talks to the server only through it: `ask(&ctx.bank, request)`. `init`
+and `update` take `inout ctx: Ctx`. Each server reply arrives later through
+`fn on_bank(st: State, req: Request, reply: Reply, inout ctx: Ctx) -> State`.
+
+A server lives in `servers/<name>/`: its contract, `fn <name>_replies(req) -> List`
+(every reply it may send to `req`), and optionally a stand-in server,
+`fn <name>_serve(req) -> Reply` (one reply the contract allows).
+-/
+
+/-- Everything the platform keeps for a running app. -/
+structure World where
+  st : Value
+  ctx : Value
+  /-- Requests sent and not yet answered: the server and the request. -/
+  pending : List (String × Value) := []
+  deriving Inhabited
+
+def World.show (w : World) : String :=
+  w.st.show ++ (if w.pending.isEmpty then "" else
+    " waiting on " ++ ", ".intercalate (w.pending.map fun (s, r) => s!"{s} {r.show}"))
+
+def capType (s : String) : String := String.ofList (s.toList.modifyHead Char.toUpper)
+
+def newCtx (p : Program) : Value :=
+  .record "Ctx" (p.uses.map fun s => (s, .cap (capType s) []))
+
+/-- Take the requests out of `ctx`'s capabilities and queue them. -/
+def collect (p : Program) (w : World) (ctx : Value) : World :=
+  match ctx with
+  | .record n fs =>
+    let sent := fs.flatMap fun (k, v) => match v with
+      | .cap _ rs => rs.map (k, ·)
+      | _ => []
+    let ctx := .record n (fs.map fun (k, v) => match v with
+      | .cap t _ => (k, .cap t [])
+      | v => (k, v))
+    { w with ctx, pending := w.pending ++ sent }
+  | _ => { w with ctx := newCtx p }
+
+def usesCtx (p : Program) (f : String) (n : Nat) : Bool :=
+  match p.findFn f with
+  | some fn => fn.params.length == n
+  | none => false
+
+def launchW (p : Program) : M World := do
+  if usesCtx p "init" 1 then
+    let (st, finals) ← callFn p fuel "init" [newCtx p] [true]
+    pure (collect p { st, ctx := .unit } (finals.headD (newCtx p)))
+  else
+    pure { st := ← launch p, ctx := newCtx p }
+
+def tapW (p : Program) (w : World) (pos : Pos) : M World := do
+  let items ← view p w.st
+  match listHit items pos with
+  | none => pure w
+  | some (.fn h) =>
+    let (_, finals) ← callFn p fuel h [w.st] [true]
+    pure { w with st := finals.headD w.st }
+  | some msg =>
+    if usesCtx p "update" 3 then
+      let (st, finals) ← callFn p fuel "update" [w.st, msg, w.ctx] [false, false, true]
+      pure (collect p { w with st } (finals.getD 2 w.ctx))
+    else
+      let (st, _) ← callFn p fuel "update" [w.st, msg] [false, false]
+      pure { w with st }
+
+/-- The replies the contract allows to pending request `k`. -/
+def allowedReplies (p : Program) (w : World) (k : Nat) : M (List Value) := do
+  let some (s, req) := w.pending[k]? | throw s!"no pending request {k}"
+  match ← callFn p fuel s!"{s}_replies" [req] [false] with
+  | (.list rs, _) => pure rs
+  | (v, _) => throw s!"{s}_replies must return a list, returned {v.show}"
+
+/-- Answer pending request `k` with `reply`. -/
+def deliver (p : Program) (w : World) (k : Nat) (reply : Value) : M World := do
+  let some (s, req) := w.pending[k]? | throw s!"no pending request {k}"
+  let w := { w with pending := w.pending.eraseIdx k }
+  let (st, finals) ← callFn p fuel s!"on_{s}" [w.st, req, reply, w.ctx] [false, false, false, true]
+  pure (collect p { w with st } (finals.getD 3 w.ctx))
+
+/-- Let the stand-in servers answer everything pending, oldest first. -/
+def serveAll (p : Program) (w : World) : M World := do
+  let mut w := w
+  for _ in [0:100] do
+    match w.pending.head? with
+    | none => break
+    | some (s, req) =>
+      let (reply, _) ← callFn p fuel s!"{s}_serve" [req] [false]
+      w ← deliver p w 0 reply
+  pure w
+
 end Sprout

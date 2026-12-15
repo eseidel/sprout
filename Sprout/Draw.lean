@@ -1,4 +1,5 @@
 import Sprout.Value
+import Sprout.Syntax
 
 /-!
 # What a display list shows
@@ -19,7 +20,13 @@ structure Screen where
   width : Nat
   height : Nat
 
+/-- The screen an app gets unless it declares one (`screen 96 160;`). -/
 def phone : Screen := ⟨48, 80⟩
+
+def Program.screenOf (p : Program) : Screen :=
+  match p.screen with
+  | some (w, h) => ⟨w, h⟩
+  | none => phone
 
 /-- Each glyph is 5 rows of 3 pixels, top row first; `#` is inked. -/
 def glyph : Char → List String

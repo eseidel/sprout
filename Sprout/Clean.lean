@@ -11,9 +11,7 @@ structs become structures, enums become inductive types, and every function retu
 zero, running out of fuel in a recursive function). Properties are proved about the
 clean model.
 
-For now the translation is trusted and checked against the interpreter by testing. The
-goal is to anchor the clean model to the compiled binary instead, with a lifter proving
-the two match, so that neither the translator nor the compiler is trusted.
+The translation is checked against the interpreter by testing (`bank-diff`).
 -/
 
 namespace Sprout.Clean

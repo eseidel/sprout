@@ -45,15 +45,18 @@ fn view(st: State) -> List {
 - **Types:** `Int` (32-bit; overflow and division by zero are errors), `Bool`,
   `String`, `List`, `Draw` (one drawing item), `Fn`, and your structs and enums. `List`
   has no element type. Types are checked when a function is called and when it returns.
-- **Strings and lists** join with `++`. `str(n)` formats an `Int`; `len(s)` is a
-  string's length.
-- No loops, closures, methods, traits, generics, `match`, `Option` or modules (every
+- **Strings and lists** join with `++`. `str(n)` formats an `Int`; `len(x)` is a
+  string's or list's length; `at(list, i)` is item `i` (from 0; out of range is an
+  error). `min(a, b)`, `max(a, b)`, `abs(n)`.
+- **`for x in list { .. }`** runs the block once per item. `x` can't already be defined.
+- No `while`, closures, methods, traits, generics, `match`, `Option` or modules (every
   `.sprout` file in an app's directory is one program). Recursion works.
 - Comments are `//`.
 
 ## Drawing
 
-`(0, 0)` is the bottom-left of the 48 × 80 screen; `y` goes up. A view returns a list of
+`(0, 0)` is the bottom-left of the screen; `y` goes up. The screen is 48 × 80 unless the
+app declares another size, as `screen 96 160;`. A view returns a list of
 items; later items draw over earlier ones; the background is white.
 
 - `rect(x, y, w, h, color)`
@@ -76,6 +79,32 @@ Colors: `Color.Black`, `Blue`, `Green`, `Cyan`, `Red`, `Magenta`, `Yellow`, `Whi
     `fn update(st: State, m: Msg) -> State`, which returns the new state.
 
 A tap goes to the topmost button under it; a tap on no button does nothing.
+
+## Servers
+
+An app can do nothing outside itself without a capability. `uses bank;` gives it a
+capability for the bank's server, `ctx.bank`, where `ctx: Ctx` is handed to `init` and
+`update` (the messages style only):
+
+```rust
+uses bank;
+
+fn init(inout ctx: Ctx) -> State {
+  ask(&ctx.bank, BankRequest { kind: Kind.History, account: Account.Checking,
+    to: Account.Checking, amount: 0 });
+  return State { ... };
+}
+
+fn update(st: State, m: Msg, inout ctx: Ctx) -> State { ... }
+
+// Each reply arrives later, with the request it answers.
+fn on_bank(st: State, req: BankRequest, reply: BankReply, inout ctx: Ctx) -> State { ... }
+```
+
+`ask(&ctx.<server>, request);` sends a request; it is a statement. Replies can arrive in
+any order, and any reply the server's contract allows can arrive. A server's requests,
+replies and contract are in `servers/<name>/contract.sprout`: read it before using the
+server.
 
 ## Promises
 

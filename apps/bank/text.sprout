@@ -1,0 +1,60 @@
+// Text and button helpers.
+
+fn text_width(s: String) -> Int {
+  return 4 * len(s) - 1;
+}
+
+// Centred across the 96-pixel screen, its bottom at y.
+fn centered(y: Int, s: String, c: Color) -> Draw {
+  return centered_in(0, 96, y, s, c);
+}
+
+// Centred between x and x + w.
+fn centered_in(x: Int, w: Int, y: Int, s: String, c: Color) -> Draw {
+  return text(x + (w - text_width(s)) / 2, y, s, c);
+}
+
+// Ending just before x = right.
+fn right_text(right: Int, y: Int, s: String, c: Color) -> Draw {
+  return text(right - text_width(s), y, s, c);
+}
+
+// A white button with a black edge.
+fn outlined(x: Int, y: Int, w: Int, h: Int, label: String, m: Msg) -> List {
+  return [
+    button(x, y, w, h, "", Color.Black, Color.Black, m),
+    button(x + 1, y + 1, w - 2, h - 2, label, Color.White, Color.Black, m),
+  ];
+}
+
+fn account_name(a: Account) -> String {
+  if a == Account.Checking {
+    return "CHECKING";
+  }
+  return "SAVINGS";
+}
+
+// $1,234
+fn dollars(n: Int) -> String {
+  if n < 0 {
+    return "-$" ++ commas(0 - n);
+  }
+  return "$" ++ commas(n);
+}
+
+fn commas(n: Int) -> String {
+  if n < 1000 {
+    return str(n);
+  }
+  return commas(n / 1000) ++ "," ++ pad3(n % 1000);
+}
+
+fn pad3(n: Int) -> String {
+  if n < 10 {
+    return "00" ++ str(n);
+  }
+  if n < 100 {
+    return "0" ++ str(n);
+  }
+  return str(n);
+}

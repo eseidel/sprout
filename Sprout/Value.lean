@@ -48,6 +48,9 @@ inductive Value where
   | button : Int → Int → Int → Int → String → Color → Color → Value → Value
   /-- `group(x, y, w, h, items)` -/
   | group : Int → Int → Int → Int → List Value → Value
+  /-- A capability to talk to a server: its type (`Bank`) and the requests sent through it
+  that the platform hasn't collected yet. Only the platform makes these. -/
+  | cap : String → List Value → Value
   deriving Inhabited
 
 partial def Value.show : Value → String
@@ -63,6 +66,7 @@ partial def Value.show : Value → String
   | .text x y s _ => s!"text({x}, {y}, \"{s}\")"
   | .button x y w h l _ _ a => s!"button({x}, {y}, {w}, {h}, \"{l}\", {a.show})"
   | .group x y w h vs => s!"group({x}, {y}, {w}, {h}, {(Value.list vs).show})"
+  | .cap t sent => s!"<{t} capability{if sent.isEmpty then "" else s!", sent {(Value.list sent).show}"}>"
 
 def Value.isDraw : Value → Bool
   | .rect .. | .text .. | .button .. | .group .. => true
@@ -76,6 +80,7 @@ def Value.hasTy (v : Value) (t : Ty) : Bool :=
   | .draw, v => v.isDraw
   | .named n, .record m _ => n == m
   | .named n, .tag m _ => n == m
+  | .named n, .cap m _ => n == m
   | _, _ => false
 
 end Sprout

@@ -1,0 +1,191 @@
+// The home page: both balances, then the chosen account's graph and transactions.
+
+fn view(st: State) -> List {
+  if st.page == Page.Move {
+    return move_page(st);
+  }
+  let l = ledger(st, st.shown);
+  return [centered(152, "MY BANK", Color.Black)]
+    ++ account_card(2, st, Account.Checking, Msg.ShowChecking)
+    ++ account_card(49, st, Account.Savings, Msg.ShowSavings)
+    ++ details(l)
+    ++ move_bar(st);
+}
+
+// A balance, and a tab: tapping it shows that account below.
+fn account_card(x: Int, st: State, a: Account, m: Msg) -> List {
+  let l = ledger(st, a);
+  let ink = Color.Black;
+  let items = [];
+  if st.shown == a {
+    ink = Color.White;
+    items = [button(x, 126, 45, 22, "", Color.Blue, Color.White, m)];
+  } else {
+    items = outlined(x, 126, 45, 22, "", m);
+  }
+  return items ++ [
+    centered_in(x, 45, 139, account_name(a), ink),
+    centered_in(x, 45, 130, balance_text(l), ink),
+  ];
+}
+
+fn balance_text(l: Ledger) -> String {
+  if l.status == Status.Ready {
+    return dollars(balance(l));
+  }
+  if l.status == Status.Loading {
+    return "LOADING";
+  }
+  return "UNKNOWN";
+}
+
+fn details(l: Ledger) -> List {
+  if l.status == Status.Loading {
+    return [centered(90, "LOADING...", Color.Black)];
+  }
+  if l.status == Status.Failed {
+    return problem("THE BANK DID NOT ANSWER", "");
+  }
+  if l.status == Status.Bad {
+    return problem("THE BANK SENT BAD DATA", "SO NO BALANCE TO SHOW");
+  }
+  if len(l.entries) == 0 {
+    return [centered(90, "NO TRANSACTIONS YET", Color.Black)];
+  }
+  return graph(l) ++ transactions(l);
+}
+
+fn problem(what: String, more: String) -> List {
+  return [
+    centered(100, what, Color.Red),
+    centered(91, more, Color.Red),
+    button(24, 70, 48, 13, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
+  ];
+}
+
+// The graph
+
+// The balance at the end of `day`.
+struct Point { day: Int, balance: Int }
+
+// One point per day that has a transaction.
+fn points(l: Ledger) -> List {
+  let out = [];
+  let day = 0;
+  let total = 0;
+  for e in l.entries {
+    if day > 0 && e.day > day {
+      out = out ++ [Point { day: day, balance: total }];
+    }
+    day = e.day;
+    total = total + e.amount;
+  }
+  return out ++ [Point { day: day, balance: total }];
+}
+
+// The left edge of a day's 3-pixel column.
+fn day_x(day: Int) -> Int {
+  return 3 + (day - 1) * 3;
+}
+
+// Filled from $0 to the balance; days without transactions keep the balance before them.
+fn graph(l: Ledger) -> List {
+  let ps = points(l);
+  let high = at(ps, 0).balance;
+  let top = 0;
+  let bottom = 0;
+  for p in ps {
+    high = max(high, p.balance);
+    top = max(top, p.balance);
+    bottom = min(bottom, p.balance);
+  }
+  let range = max(1, top - bottom);
+  let zero = 82 + (0 - bottom) * 30 / range;
+  let items = [
+    text(3, 117, "BALANCE", Color.Black),
+    right_text(93, 117, "HIGH " ++ dollars(high), Color.Black),
+  ];
+  let prev = at(ps, 0);
+  for q in ps {
+    if q.day > prev.day {
+      items = items ++ [bar(prev, q.day, zero, range)];
+    }
+    prev = q;
+  }
+  return items ++ [
+    bar(prev, prev.day + 1, zero, range),
+    rect(3, zero, 90, 1, Color.Black),
+    text(3, 74, "DAY 1", Color.Black),
+    right_text(93, 74, "DAY 30", Color.Black),
+  ];
+}
+
+// The balance `p`, from its day up to (not including) day `until`.
+fn bar(p: Point, until: Int, zero: Int, range: Int) -> Draw {
+  let x = day_x(p.day);
+  let w = day_x(until) - x;
+  let h = abs(p.balance) * 30 / range;
+  if p.balance < 0 {
+    return rect(x, zero - h, w, h, Color.Red);
+  }
+  return rect(x, zero + 1, w, h, Color.Blue);
+}
+
+// The transactions
+
+fn newest_first(entries: List) -> List {
+  let out = [];
+  for e in entries {
+    out = [e] ++ out;
+  }
+  return out;
+}
+
+fn transactions(l: Ledger) -> List {
+  let heading = "LATEST TRANSACTIONS";
+  if len(l.entries) > 5 {
+    heading = "LATEST 5 OF " ++ str(len(l.entries));
+  }
+  let items = [rect(3, 70, 90, 1, Color.Black), text(3, 63, heading, Color.Black)];
+  let y = 54;
+  for e in newest_first(l.entries) {
+    if y >= 26 {
+      items = items ++ entry_row(y, e);
+    }
+    y = y - 7;
+  }
+  if l.repeats > 0 {
+    items = items ++ [text(3, 18, "REPEATS LEFT OUT: " ++ str(l.repeats), Color.Red)];
+  }
+  return items;
+}
+
+fn entry_row(y: Int, e: Entry) -> List {
+  let items = [text(3, y, "DAY " ++ str(e.day), Color.Black)];
+  if e.moved {
+    items = items ++ [text(28, y, "MOVED", Color.Blue)];
+  }
+  if e.amount < 0 {
+    return items ++ [right_text(93, y, dollars(e.amount), Color.Red)];
+  }
+  return items ++ [right_text(93, y, "+" ++ dollars(e.amount), Color.Black)];
+}
+
+// The bar along the bottom: start moving money, or how the current move is going.
+fn move_bar(st: State) -> List {
+  if st.stage == Stage.Sending {
+    return [button(3, 2, 90, 13, "MOVING " ++ dollars(st.amount) ++ "...",
+      Color.Black, Color.White, Msg.OpenMove)];
+  }
+  if st.stage == Stage.Done {
+    return [button(3, 2, 90, 13, "MOVED " ++ dollars(st.amount),
+      Color.Green, Color.Black, Msg.OpenMove)];
+  }
+  if st.stage == Stage.Refused {
+    return [button(3, 2, 90, 13, "MOVE FAILED", Color.Red, Color.White, Msg.OpenMove)];
+  }
+  if both_ready(st) {
+    return [button(3, 2, 90, 13, "MOVE MONEY", Color.Blue, Color.White, Msg.OpenMove)];
+  }
+  return [centered(6, "TO MOVE MONEY LOAD BOTH", Color.Black)];
+}

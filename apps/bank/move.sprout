@@ -1,0 +1,57 @@
+// The page for moving money between checking and savings.
+
+fn move_page(st: State) -> List {
+  let items = [centered(152, "MOVE MONEY", Color.Black)]
+    ++ side(2, "FROM", st, st.from)
+    ++ side(49, "TO", st, other(st.from));
+  if st.stage == Stage.Choosing {
+    return items ++ choosing(st);
+  }
+  items = items ++ [centered(84, dollars(st.amount), Color.Black)];
+  if st.stage == Stage.Sending {
+    return items ++ [centered(94, "MOVING...", Color.Black)]
+      ++ outlined(3, 3, 90, 13, "HOME", Msg.GoHome);
+  }
+  if st.stage == Stage.Done {
+    return items ++ [
+      centered(94, "MOVED", Color.Black),
+      button(3, 3, 90, 13, "DONE", Color.Blue, Color.White, Msg.Finish),
+    ];
+  }
+  return items ++ [
+    centered(94, "THE BANK DID NOT MOVE", Color.Red),
+    button(3, 21, 90, 13, "TRY AGAIN", Color.Blue, Color.White, Msg.Again),
+  ] ++ outlined(3, 3, 90, 13, "CANCEL", Msg.Finish);
+}
+
+// One of the two accounts and what it holds.
+fn side(x: Int, label: String, st: State, a: Account) -> List {
+  return [
+    rect(x, 118, 45, 30, Color.Black),
+    rect(x + 1, 119, 43, 28, Color.White),
+    centered_in(x, 45, 140, label, Color.Blue),
+    centered_in(x, 45, 131, account_name(a), Color.Black),
+    centered_in(x, 45, 122, balance_text(ledger(st, a)), Color.Black),
+  ];
+}
+
+fn choosing(st: State) -> List {
+  let items = outlined(3, 102, 90, 12, "SWAP", Msg.Swap) ++ outlined(3, 3, 90, 13, "CANCEL", Msg.Finish);
+  if most_movable(st) == 0 {
+    return items ++ [centered(84, account_name(st.from) ++ " HAS NO MONEY", Color.Red)];
+  }
+  items = items ++ [
+    centered(92, "AMOUNT", Color.Black),
+    centered(83, dollars(st.amount), Color.Black),
+    button(3, 63, 28, 13, "+1", Color.Blue, Color.White, Msg.Add1),
+    button(34, 63, 28, 13, "+10", Color.Blue, Color.White, Msg.Add10),
+    button(65, 63, 28, 13, "+100", Color.Blue, Color.White, Msg.Add100),
+    button(3, 47, 28, 13, "+1000", Color.Blue, Color.White, Msg.Add1000),
+  ] ++ outlined(34, 47, 28, 13, "ALL", Msg.All)
+    ++ outlined(65, 47, 28, 13, "CLEAR", Msg.Clear);
+  if can_send(st) {
+    return items ++ [button(3, 21, 90, 13, "MOVE " ++ dollars(st.amount),
+      Color.Green, Color.Black, Msg.Send)];
+  }
+  return items ++ [centered(25, "CHOOSE AN AMOUNT", Color.Black)];
+}

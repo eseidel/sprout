@@ -1,0 +1,34 @@
+// The bank's server: what an app may ask it, and every reply it may send.
+
+enum Account { Checking, Savings }
+enum Kind { History, Transfer }
+
+// History of `account`, or a transfer of `amount` dollars from `account` to `to`.
+struct BankRequest { kind: Kind, account: Account, to: Account, amount: Int }
+
+// A day of the month (1 to 30) and a change in dollars: deposits are positive.
+struct Txn { day: Int, amount: Int }
+
+struct BankReply { ok: Bool, txns: List }
+
+fn txn(day: Int, amount: Int) -> Txn {
+  return Txn { day: day, amount: amount };
+}
+
+// Every reply the server may send to `req`. Histories can fail, be empty, repeat an
+// entry, arrive out of order, skip days, or hold one enormous amount.
+fn bank_replies(req: BankRequest) -> List {
+  let failed = BankReply { ok: false, txns: [] };
+  if req.kind == Kind.Transfer {
+    return [BankReply { ok: true, txns: [] }, failed];
+  }
+  return [
+    BankReply { ok: true, txns: [txn(1, 1000), txn(3, -40), txn(8, -25), txn(15, 600)] },
+    failed,
+    BankReply { ok: true, txns: [] },
+    BankReply { ok: true, txns: [txn(1, 1000), txn(3, -40), txn(3, -40)] },
+    BankReply { ok: true, txns: [txn(8, -25), txn(1, 1000), txn(3, -40)] },
+    BankReply { ok: true, txns: [txn(1, 1000), txn(29, -999)] },
+    BankReply { ok: true, txns: [txn(1, 2000000000), txn(2, 2000000000)] },
+  ];
+}

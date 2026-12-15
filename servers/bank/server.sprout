@@ -1,0 +1,14 @@
+// A stand-in bank server for trying apps: it always answers with a plausible reply.
+
+fn bank_serve(req: BankRequest) -> BankReply {
+  if req.kind == Kind.Transfer {
+    return BankReply { ok: true, txns: [] };
+  }
+  if req.account == Account.Savings {
+    return BankReply { ok: true, txns: [txn(1, 5000), txn(15, 12)] };
+  }
+  return BankReply { ok: true, txns: [
+    txn(1, 1000), txn(2, -12), txn(3, -40), txn(5, -8), txn(8, -25), txn(10, -60),
+    txn(12, -15), txn(15, 600), txn(18, -230), txn(21, -45), txn(24, -9), txn(28, -120),
+  ] };
+}

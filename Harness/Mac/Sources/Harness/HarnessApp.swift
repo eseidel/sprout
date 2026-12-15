@@ -70,7 +70,7 @@ struct ContentView: View {
   @ObservedObject var model: Model
   @State private var hover: Tap?
   @State private var newPromise = ""
-  let scale: CGFloat = 6
+  var scale: CGFloat { (model.frame?.height ?? 80) > 100 ? 4 : 6 }
 
   var body: some View {
     HStack(alignment: .top, spacing: 16) {
@@ -128,7 +128,7 @@ struct ContentView: View {
           VStack(alignment: .leading, spacing: 2) {
             Text(p.text).font(.callout)
             if p.status == "broken" {
-              Button("Show me (\(p.tapList.count) taps)") { model.replay(p) }
+              Button("Show me (\(p.steps.count) steps)") { model.replay(p) }
                 .controlSize(.small).disabled(model.busy)
             } else if let n = p.states {
               Text(p.status == "proved" ? "Proved for every sequence of taps"
@@ -139,8 +139,8 @@ struct ContentView: View {
         }
       }
       HStack {
-        TextField("Promise, in English", text: $newPromise).onSubmit(ask)
-        Button("Check", action: ask).disabled(newPromise.isEmpty)
+        TextField("Ask for a change", text: $newPromise, axis: .vertical).onSubmit(ask)
+        Button("Ask", action: ask).disabled(newPromise.isEmpty)
       }
       Text(model.promiseStatus).font(.caption).foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)

@@ -1,0 +1,35 @@
+#!/bin/zsh
+# Ask an agent to change an app, in plain English. It edits apps/APP, keeps the app's
+# promises, adds promises for anything the request says must always or never happen,
+# and checks the result. Its last lines read back what it decided.
+#
+#     tools/change APP "Show my transactions."
+set -e
+cd "${0:A:h}/.."
+app=$1; text=$2
+[[ -n $app && -n $text ]] || { echo "usage: tools/change APP \"ENGLISH\"" >&2; exit 2; }
+mkdir -p apps/$app out
+lake build serve >/dev/null
+claude -p --allowedTools "Read" "Edit" "Write" "Glob" "Bash(.lake/build/bin/serve --check *)" -- "
+You are changing the sprout app in apps/$app (it may be empty: then you are creating it).
+The request, in the user's words:
+
+    $text
+
+Read docs/LANGUAGE.md, every .sprout file in apps/$app, and the contract of any server
+the app uses (servers/<name>/contract.sprout). Then make the change.
+
+- Use a phone-shaped screen: declare \`screen 96 160;\` if the app has no screen yet.
+- Make it look decent: clear layout, nothing overlapping, text that fits.
+- Server replies can be bad in every way the contract allows. Handle them.
+- Never weaken or remove a promise in apps/$app/promises.sprout. If the request says
+  something must always or never happen, add a promise for it there, with the user's
+  words as its text.
+
+Then run: .lake/build/bin/serve --check apps/$app
+It explores the app's states, tapping every button and trying every reply the contract
+allows. Fix anything it reports as broken, including crashes, by fixing the app.
+
+Finish with a read-back for the user, in plain words, at most 6 lines:
+- the decisions you made that they might want to change (the most important first);
+- then one line: \"Also handled: ...\" listing the smaller details briefly." < /dev/null | tee out/change.txt

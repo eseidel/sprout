@@ -7,11 +7,13 @@ Runs an app for the Mac harness (`Harness/Mac`), over stdin and stdout, one line
 way. Outside anything proved.
 
     serve APP_DIR                load every .sprout file in APP_DIR and run it
-    serve --check APP_DIR        check the app's promises against every reachable state
+    serve --check APP_DIR [--limit N]  check the app's promises against every reachable state
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
 
-Requests: `reset`, `tap X Y` (a pixel, `y` up), `frame`, `state`, `items` (the
-text and buttons on screen, as JSON). Frames are answered
+Requests: `reset`, `tap X Y` (a pixel, `y` up), `reply K I` (answer pending request K
+with its contract's reply I), `fake on|off` (whether stand-in servers answer requests
+at once; on by default), `frame`, `state`, `items` (the text and buttons on screen, as
+JSON). Frames are answered
 with `frame W H PIXELS` (one color digit 0–7 per pixel, top row first), `state` with
 `state VALUE`, and failures with `error MESSAGE`. A tap that fails leaves the state as it
 was.
@@ -19,26 +21,41 @@ was.
 
 open Sprout System
 
-def loadApp (dir : FilePath) : IO (Except String Program) := do
+def loadDir (dir : FilePath) (prog : Program) : IO (Except String Program) := do
   let mut files := #[]
   for e in ← dir.readDir do
     if e.path.extension == some "sprout" then files := files.push e.path
   if files.isEmpty then return .error s!"no .sprout files in {dir}"
-  let mut prog : Program := {}
+  let mut prog := prog
   for f in files.qsort (·.toString < ·.toString) do
     match Parse.parse (← IO.FS.readFile f) with
     | .ok p => prog := prog.append p
     | .error e => return .error s!"{f.fileName.getD f.toString}:{e}"
   return .ok prog
 
+/-- The app in `dir`, plus `servers/<name>/` for each server it uses. -/
+def loadApp (dir : FilePath) : IO (Except String Program) := do
+  match ← loadDir dir {} with
+  | .error e => return .error e
+  | .ok app =>
+    let mut prog := app
+    for s in app.uses do
+      let sdir := dir / ".." / ".." / "servers" / s
+      unless ← sdir.isDir do return .error s!"uses {s}, but there is no servers/{s}"
+      match ← loadDir sdir {} with
+      | .ok sp => prog := prog.append { sp with uses := [] }
+      | .error e => return .error s!"servers/{s}/{e}"
+    return .ok prog
+
 def render (p : Program) (st : Value) : String :=
   match view p st with
   | .error e => s!"error {e}"
   | .ok items => Id.run do
-    let mut out := s!"frame {phone.width} {phone.height} "
-    for row in [0:phone.height] do
-      for x in [0:phone.width] do
-        let y : Int := (phone.height - 1 - row : Nat)
+    let scr := p.screenOf
+    let mut out := s!"frame {scr.width} {scr.height} "
+    for row in [0:scr.height] do
+      for x in [0:scr.width] do
+        let y : Int := (scr.height - 1 - row : Nat)
         out := out.push (Char.ofNat (48 + (pixel items (x, y)).index))
     return out
 
@@ -53,40 +70,51 @@ partial def itemsJson (items : List Value) (dx dy : Int) : List String :=
 
 def oneLine (s : String) : String := s.replace "\n" " "
 
-partial def loop (p : Program) (st : Option Value) : IO Unit := do
+/-- With `fake` on, the stand-in servers answer each request as soon as it's sent. -/
+partial def loop (p : Program) (w : Option World) (fake : Bool) : IO Unit := do
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
   let line ← stdin.getLine
   if line.isEmpty then return
   let say (s : String) : IO Unit := do stdout.putStrLn (oneLine s); stdout.flush
+  let settle (w : World) : Except String World := if fake then serveAll p w else pure w
+  let step (r : Except String World) (what : String) : IO Unit := do
+    match r >>= settle with
+    | .ok w' => say (render p w'.st); loop p (some w') fake
+    | .error e => say s!"error {what}: {e}"; loop p w fake
   match line.trimAscii.toString.splitOn " " with
   | ["reset"] =>
-    match launch p with
-    | .ok st => say (render p st); loop p (some st)
-    | .error e => say s!"error init: {e}"; loop p none
+    match launchW p >>= settle with
+    | .ok w => say (render p w.st); loop p (some w) fake
+    | .error e => say s!"error init: {e}"; loop p none fake
+  | ["fake", "on"] => say "ok"; loop p w true
+  | ["fake", "off"] => say "ok"; loop p w false
   | ["frame"] =>
-    match st with
-    | some st => say (render p st)
-    | none => say "error not running"
-    loop p st
+    say (w.map (render p ·.st) |>.getD "error not running"); loop p w fake
   | ["items"] =>
-    match st with
-    | some s => match view p s with
+    match w with
+    | some w => match view p w.st with
       | .ok items => say ("items [" ++ ",".intercalate (itemsJson items 0 0) ++ "]")
       | .error e => say s!"error {e}"
     | none => say "error not running"
-    loop p st
+    loop p w fake
   | ["state"] =>
-    say (st.map (s!"state {·.show}") |>.getD "error not running"); loop p st
+    say (w.map (s!"state {·.show}") |>.getD "error not running"); loop p w fake
   | ["tap", x, y] =>
-    match st, x.toInt?, y.toInt? with
-    | some s, some x, some y =>
-      match tap p s (x, y) with
-      | .ok s' => say (render p s'); loop p (some s')
-      | .error e => say s!"error tap {x}, {y}: {e}"; loop p st
-    | none, _, _ => say "error not running"; loop p st
-    | _, _, _ => say "error bad tap"; loop p st
-  | _ => say s!"error unknown request: {line.trimAscii}"; loop p st
+    match w, x.toInt?, y.toInt? with
+    | some cur, some x, some y => step (tapW p cur (x, y)) s!"tap {x}, {y}"
+    | none, _, _ => say "error not running"; loop p w fake
+    | _, _, _ => say "error bad tap"; loop p w fake
+  | ["reply", k, i] =>
+    match w, k.toNat?, i.toNat? with
+    | some cur, some k, some i =>
+      step (do
+        let rs ← allowedReplies p cur k
+        let some r := rs[i]? | throw s!"the contract has no reply {i}"
+        deliver p cur k r) s!"reply {k} {i}"
+    | none, _, _ => say "error not running"; loop p w fake
+    | _, _, _ => say "error bad reply"; loop p w fake
+  | _ => say s!"error unknown request: {line.trimAscii}"; loop p w fake
 
 partial def failLoop (msg : String) : IO Unit := do
   let line ← (← IO.getStdin).getLine
@@ -97,22 +125,28 @@ partial def failLoop (msg : String) : IO Unit := do
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | ["--check", dir] =>
+  | "--check" :: dir :: rest =>
+    let limit := match rest with
+      | ["--limit", n] => n.toNat?.getD 100000
+      | _ => 100000
     match ← loadApp dir with
     | .ok p =>
-      let r := Check.check p
+      let r := Check.check p limit
       let scope := if r.complete then s!"all {r.states} reachable states" else s!"{r.states} states, not all"
       IO.println s!"explored {scope}"
       let mut json : Array String := #[]
       for (text, name, o) in r.results do
         match o with
-        | .broken taps why =>
-          let ts := " ".intercalate (taps.map fun (x, y) => s!"{x},{y}")
-          IO.println s!"✗ {text}\n    broken after {taps.length} taps: {(why.take 160).toString}\n    replay: --taps \"{ts}\""
+        | .broken evs why =>
+          let ts := " ".intercalate (evs.map (·.show))
+          IO.println s!"✗ {text}\n    broken after {evs.length} steps: {(why.take 200).toString}\n    replay: {ts}"
           json := json.push s!"\{\"text\":{text.quote},\"fn\":{name.quote},\"status\":\"broken\",\"taps\":{ts.quote},\"why\":{(why.take 300).toString.quote}}"
         | .holds =>
-          let status := if r.complete then "proved" else "holds"
-          IO.println s!"{if r.complete then "✓" else "◐"} {text}"
+          -- Server replies are drawn from the contract's examples, so exploring them all
+          -- proves nothing about every reply.
+          let all := r.complete && p.uses.isEmpty
+          let status := if all then "proved" else "holds"
+          IO.println s!"{if all then "✓" else "◐"} {text}"
           json := json.push s!"\{\"text\":{text.quote},\"fn\":{name.quote},\"status\":\"{status}\",\"states\":{r.states}}"
       IO.FS.createDirAll "out"
       IO.FS.writeFile "out/promises.json" ("[" ++ ",".intercalate json.toList ++ "]\n")
@@ -126,7 +160,7 @@ def main (args : List String) : IO UInt32 := do
     | .error e => IO.eprintln e; return 1
   | [dir] =>
     match ← loadApp dir with
-    | .ok p => loop p none
+    | .ok p => loop p none true
     | .error e => failLoop e
     return 0
   | _ => IO.eprintln "usage: serve APP_DIR"; return 2

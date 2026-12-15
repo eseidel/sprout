@@ -117,7 +117,7 @@ def ident : P String := do
   | .ident s => return s
   | t => fail s!"expected a name, got {t.describe}"
 
-def keywords : List String := ["promise", "fn", "let", "if", "else", "return", "struct", "enum", "inout",
+def keywords : List String := ["uses", "for", "in", "screen", "promise", "fn", "let", "if", "else", "return", "struct", "enum", "inout",
   "true", "false"]
 
 def isUpper (s : String) : Bool := s.front.isUpper
@@ -266,6 +266,13 @@ mutual
       expect ";"
       return .ret (some e)
     | some (.ident "if") => advance; parseIf
+    | some (.ident "for") =>
+      advance
+      let x ← ident
+      unless (← peek) == some (.ident "in") do fail "expected in"
+      advance
+      let e ← parseExpr false
+      return .for_ x e (← parseBlock)
     | _ =>
       let e ← parseExpr true
       if ← accept "=" then
@@ -318,6 +325,21 @@ def parseProgram : P Program := do
       prog := { prog with enums := prog.enums ++ [⟨name, cases⟩] }
     | some (.ident "fn") =>
       prog := { prog with fns := prog.fns ++ [← parseFn] }
+    | some (.ident "uses") =>
+      advance
+      let s ← ident
+      expect ";"
+      prog := { prog with uses := prog.uses ++ [s] }
+    | some (.ident "screen") =>
+      advance
+      let num : P Nat := do
+        match ← next with
+        | .int n => if n > 0 && n ≤ 400 then pure n else fail "screen sizes are 1 to 400 pixels"
+        | t => fail s!"expected a number, got {t.describe}"
+      let w ← num
+      let h ← num
+      expect ";"
+      prog := { prog with screen := some (w, h) }
     | some (.ident "promise") =>
       advance
       let text ← match ← next with
@@ -328,7 +350,7 @@ def parseProgram : P Program := do
       unless f.params.length == 1 && f.ret == .bool do
         fail s!"promise {f.name} must take the state and return Bool"
       prog := { prog with fns := prog.fns ++ [f], promises := prog.promises ++ [(text, f.name)] }
-    | some t => fail s!"expected struct, enum, fn or promise, got {t.describe}"
+    | some t => fail s!"expected screen, struct, enum, fn or promise, got {t.describe}"
   return prog
 
 def parse (src : String) : Except String Program := do

@@ -122,6 +122,15 @@ def builtin (f : String) (args : List Value) : Option (M Value) :=
   | "group", [x, y, w, h, .list items] => some do
       unless items.all Value.isDraw do throw "group takes a list of drawing items"
       pure (.group (← intArg x) (← intArg y) (← intArg w) (← intArg h) items)
+  | "len", [.list vs] => some (pure (.int vs.length))
+  | "at", [.list vs, .int i] => some do
+      if h : 0 ≤ i ∧ i.toNat < vs.length then pure vs[i.toNat]
+      else throw s!"at: index {i} is outside a list of {vs.length}"
+  | "min", [.int a, .int b] => some (pure (.int (min a b)))
+  | "max", [.int a, .int b] => some (pure (.int (max a b)))
+  | "abs", [.int a] => some (checked (if a < 0 then -a else a))
+  | "at", _ | "min", _ | "max", _ | "abs", _ | "ask", _ =>
+    some (throw s!"wrong arguments to {f}: {(Value.list args).show}")
   | "str", _ | "len", _ | "rect", _ | "text", _ | "button", _ | "group", _ =>
     some (throw s!"wrong arguments to {f}: {(Value.list args).show}")
   | _, _ => none
@@ -251,6 +260,26 @@ def execStmt (p : Program) : Nat → Env → Stmt → M (Env × Option Value)
       | v => throw s!"if needs a boolean, got {v.show}"
     | .ret none => pure (env, some .unit)
     | .ret (some e) => do pure (env, some (← evalExpr p n env e))
+    | .expr (.call "ask" [.ref lv, req]) => do
+      let some (x, fs) := lv.path | throw "ask needs &ctx.<server>"
+      let some root := env.lookup x | throw s!"unknown variable {x}"
+      match ← getPath root fs with
+      | .cap t sent =>
+        let r ← evalExpr p n env req
+        pure (envSet env x (← setPath root fs (.cap t (sent ++ [r]))), none)
+      | v => throw s!"ask needs a capability, got {v.show}"
+    | .expr (.call "ask" _) => throw "use ask(&ctx.<server>, request)"
+    | .for_ x e body => do
+      if (env.lookup x).isSome then throw s!"{x} is already defined"
+      match ← evalExpr p n env e with
+      | .list vs =>
+        let mut env := env
+        for v in vs do
+          let (inner, r) ← execStmts p n (env ++ [(x, v)]) body
+          env := restrict env inner
+          if let some v := r then return (env, some v)
+        pure (env, none)
+      | v => throw s!"for needs a list, got {v.show}"
     | .expr (.call f args) => do
       let paths := args.map fun a => match a with
         | .ref lv => lv.path

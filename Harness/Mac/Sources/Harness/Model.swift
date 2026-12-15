@@ -51,10 +51,16 @@ struct PromiseResult: Decodable, Identifiable {
   let states: Int?
   var id: String { fn }
 
-  var tapList: [Tap] {
-    (taps ?? "").split(separator: " ").compactMap { pair in
-      let xy = pair.split(separator: ",").compactMap { Int($0) }
-      return xy.count == 2 ? Tap(x: xy[0], y: xy[1]) : nil
+  /// The counterexample as server requests: `tap X Y`, or `reply K I` for a server reply
+  /// (`r:K:I`).
+  var steps: [String] {
+    (taps ?? "").split(separator: " ").compactMap { tok in
+      if tok.hasPrefix("r:") {
+        let ki = tok.dropFirst(2).split(separator: ":")
+        return ki.count == 2 ? "reply \(ki[0]) \(ki[1])" : nil
+      }
+      let xy = tok.split(separator: ",").compactMap { Int($0) }
+      return xy.count == 2 ? "tap \(xy[0]) \(xy[1])" : nil
     }
   }
 }
@@ -226,7 +232,7 @@ final class Model: ObservableObject {
     promiseStatus = "Checking promises…"
     let started = Date()
     Task {
-      let (code, out) = (try? await background { run([binary.path, "--check", "apps/\(app)"], cwd: repo) })
+      let (code, out) = (try? await background { run([binary.path, "--check", "apps/\(app)", "--limit", "10000"], cwd: repo) })
         ?? (-1, "check did not run")
       guard app == self.app else { return }
       let file = repo.appendingPathComponent("out/promises.json")
@@ -265,18 +271,19 @@ final class Model: ObservableObject {
     }
   }
 
-  /// Hand an English promise to an agent, which writes it into promises.sprout.
+  /// Hand a request, in English, to an agent that changes the app (`tools/change`).
   func ask(_ text: String) {
     let repo = self.repo, app = self.app
-    promiseStatus = "Agent is writing the promise…"
+    promiseStatus = "Agent is working on: \(text)"
     let started = Date()
     Task {
       let (code, out) = (try? await background {
-        run([repo.appendingPathComponent("tools/promise").path, app, text], cwd: repo)
+        run([repo.appendingPathComponent("tools/change").path, app, text], cwd: repo)
       }) ?? (-1, "agent did not run")
       let secs = String(format: "%.0f", Date().timeIntervalSince(started))
-      let said = out.split(separator: "\n").first { !$0.hasPrefix("Warning") }.map(String.init) ?? ""
-      promiseStatus = code == 0 ? "Agent (\(secs) s): \(said)" : "Agent failed: \(out.prefix(300))"
+      let lines = out.split(separator: "\n").filter { !$0.hasPrefix("Warning") && !$0.isEmpty }
+      let said = lines.suffix(8).joined(separator: "\n")
+      promiseStatus = code == 0 ? "Agent (\(secs) s):\n\(said)" : "Agent failed: \(out.suffix(300))"
       checkPromises()
     }
   }
@@ -284,22 +291,27 @@ final class Model: ObservableObject {
   /// Replay a counterexample from launch, one tap at a time, so you can watch it break.
   func replay(_ p: PromiseResult) {
     guard let srv = server, !busy else { return }
-    let steps = p.tapList
+    let steps = p.steps
     busy = true
     taps = []
-    status = "Replaying \(steps.count) taps"
+    status = "Replaying \(steps.count) steps"
     Task {
       defer { busy = false }
       do {
+        _ = try await background { try srv.request("fake off") }
         show(try await background { try srv.request("reset") })
-        for t in steps {
-          let reply = try await background { try srv.request("tap \(t.x) \(t.y)") }
-          taps.append(t)
+        for line in steps {
+          let reply = try await background { try srv.request(line) }
+          let parts = line.split(separator: " ")
+          if parts.first == "tap", parts.count == 3, let x = Int(parts[1]), let y = Int(parts[2]) {
+            taps.append(Tap(x: x, y: y))
+          }
           show(reply)
           try await Task.sleep(nanoseconds: steps.count > 40 ? 30_000_000 : 150_000_000)
         }
+        _ = try await background { try srv.request("fake on") }
         saveSession()
-        status = "Broke after \(steps.count) taps: \(p.text)"
+        status = "Broke after \(steps.count) steps: \(p.text)"
       } catch {
         status = "Error: \(error)"
       }
