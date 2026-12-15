@@ -116,7 +116,8 @@ Finish with your message to the user, in plain words. Either:
   retired or revised, and why;
 - or, for a contradiction, a first line that is exactly CONTRADICTION, then: what they
   asked for before (quote it, with its date from the log), what they ask now, how the two
-  can't both hold (a concrete example helps), and the choices: keep the old, replace it
+  can't both hold, as a concrete example (what the user does and sees, step by step),
+  and the choices: keep the old, replace it
   with the new, or a narrower version of either that you propose.
 
 The spec, docs, trace helpers, app and server contracts are below; don't read them again.
@@ -167,7 +168,14 @@ $added
 Change the app until it meets the whole spec. You can't change the spec. You may add
 promises to $ifile, for rules your design relies on (for example, a move never exceeds
 the balance), as Lean predicates over what was tapped, sent, replied and shown; then run
-lake build serve. If part of the spec can't be met, or two parts conflict, stop and say so.
+lake build serve.
+
+You may not argue your way out of the spec. "Hard", "unusual" or "probably not intended"
+is no reason to stop. Stop only if the spec truly can't be met, and then only with a
+counterexample: a first line that is exactly CANNOT, a line \`steps: ...\` with the
+steps that reach the situation, in the checker's replay format (\`x,y\` taps, \`r:k:i\`
+replies, separated by spaces), and then, for each thing the app could show or send next,
+which promise it would break. Without that, keep working.
 
 - Use a phone-shaped screen: declare \`screen 96 160;\` if the app has no screen yet.
 - Make it look decent: clear layout, nothing overlapping, text that fits.
@@ -192,6 +200,18 @@ $(spec_files)
 $(common)" < /dev/null > out/impl.json
 log out/impl.json out/impl.txt
 t2=$(date +%s)
+# "I can't meet that" counts only with a counterexample whose steps really happen.
+if head -1 out/impl.txt | grep -q "^CANNOT"; then
+  steps=$(sed -n 's/^steps: *//p' out/impl.txt | head -1)
+  replay=$( { echo reset; for st in ${=steps}; do
+      if [[ $st == r:* ]]; then echo "reply ${${st#r:}/:/ }"; else echo "tap ${st/,/ }"; fi
+    done; } | .lake/build/bin/serve $dir 2>&1 | grep "^error" || true)
+  if [[ -z $steps || -n $replay ]]; then
+    git checkout -- $dir/*.sprout(N) 2>/dev/null || true
+    stop "The implementation agent said it couldn't meet the spec, without a counterexample that replays ($([[ -z $steps ]] && echo "no steps" || echo $replay)). Nothing changed. It said: $(cat out/impl.txt)"
+  fi
+  stop "The spec can't be met, says the implementation agent, with a counterexample that replays (steps: $steps). $(tail -n +2 out/impl.txt)"
+fi
 # The implementation agent may only add to the implicit spec.
 bad=$(tools/spec-diff out/Implicit.lean.spec $ifile | grep -v "^added" || true)
 [[ -n $bad ]] && { cp out/Implicit.lean.spec $ifile; lake build serve >/dev/null; echo "(the implementation agent's change to the implicit spec was undone: $bad)" >> out/impl.txt; }
