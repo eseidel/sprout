@@ -9,7 +9,7 @@ crash), checked by Lean's kernel playing the run. They hold of the code they wer
 in: after a change, rerun `tools/refute`.
 
 Also broken in runs of the compiled code, which the kernel can't play to the end (the
-promise uses well-founded recursion, or the replay is too big): additions_and_subtractions, bad_data_is_not_shown, days_trail_today, graph_is_combined, listed_days_are_recent, moved_says_where, shows_recent_transactions. -/
+promise uses well-founded recursion, or the replay is too big): none. -/
 
 namespace Bank.Refuted
 open Sprout Promises.Bank

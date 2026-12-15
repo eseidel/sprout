@@ -180,11 +180,7 @@ fn newest_first(entries: List<Entry>) -> List<Entry> {
 }
 
 fn transactions(l: Ledger) -> List<Draw> {
-  let title = "LATEST TRANSACTIONS";
-  if len(entries(l)) > 5 {
-    title = "LATEST 5 OF " ++ str(len(entries(l)));
-  }
-  let items = [text(3, 63, title, Color.Black)];
+  let items = [text(3, 63, "LATEST TRANSACTIONS", Color.Black)];
   let y = 54;
   for e in newest_first(entries(l)) {
     if y >= 26 {
@@ -221,8 +217,10 @@ fn move_bar(st: State) -> List<Draw> {
       Color.Black, Color.White, Msg.OpenMove);
   }
   if stage(st.move) == Stage.Done {
-    return rounded(3, 2, 90, 13, "MOVED " ++ dollars(amount(st.move)),
-      Color.Green, Color.Black, Msg.OpenMove);
+    let from = source(st.move);
+    return [centered(18, account_name(from) ++ " TO " ++ account_name(other(from)), Color.Black)]
+      ++ rounded(3, 2, 90, 13, "MOVED " ++ dollars(amount(st.move)),
+        Color.Green, Color.Black, Msg.OpenMove);
   }
   if stage(st.move) == Stage.Refused {
     return rounded(3, 2, 90, 13, "MOVE FAILED", Color.Red, Color.White, Msg.OpenMove);

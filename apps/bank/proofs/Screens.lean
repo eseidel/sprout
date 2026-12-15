@@ -302,9 +302,11 @@ theorem calm_move_bar {st : State} {xs : List (Item Msg)} (h : «move_bar» st =
     exact calm_rounded h (calmButton_mo "MOVING " (by decide))
   rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
-  · rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
-    rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
-    exact calm_rounded h (calmButton_mo "MOVED " (by decide))
+  · simp only [bind_ok, pure_ok] at h
+    obtain ⟨_, -, _, hn, _, -, _, -, _, hit, _, -, _, -, r, hr, rfl⟩ := h
+    refine calm_append.mpr ⟨calm_cons.mpr ⟨calm_text (centered_ok hit) ?_, calm_nil⟩,
+      calm_rounded hr (calmButton_mo "MOVED " (by decide))⟩
+    rw [String.append_assoc]; exact calmText_name (account_name_ok hn) _
   rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · have : "MOVE FAILED" = "MO" ++ "VE FAILED" := by decide
@@ -626,10 +628,8 @@ theorem calm_entry_row {y : Int} {e : Entry} {n : Int} {xs : List (Item Msg)}
 
 theorem calm_transactions {l : Ledger} {xs : List (Item Msg)} (h : «transactions» l = .ok xs) : Calm xs := by
   simp only [«transactions»] at h
-  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
-  split at h <;>
-  · unfold_ok h; peel h; subst h
-    refine calm_loop (fun s : List (Item Msg) × Int => s.1) ‹forIn _ _ _ = _› (by calm_solve) ?_
+  unfold_ok h; peel h; subst h
+  · refine calm_loop (fun s : List (Item Msg) × Int => s.1) ‹forIn _ _ _ = _› (by calm_solve) ?_
     intro x s t hs ht
     split at ht <;> (unfold_ok ht; peel ht; subst ht; simp only; first | exact calm_append.mpr ⟨hs, calm_entry_row ‹_›⟩ | exact calm_append.mpr ⟨hs, calm_one (calm_bar ‹_›)⟩ | exact hs)
 
