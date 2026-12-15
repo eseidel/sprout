@@ -1,0 +1,4 @@
+# Lean (via elan) and Claude Code live under HOME; actions need to find them.
+build --action_env=HOME
+build --action_env=PATH
+common --enable_workspace=false

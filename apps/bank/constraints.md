@@ -1,0 +1,5 @@
+- Someone who has never used the app can tell what the button that swaps the two accounts does before tapping it.
+- The home screen has a graph of checking and savings added together, over time, whenever both balances are known and there is something to graph, and it is clear at a glance that the graph is of the combined money, not of either account.
+- While a move is being set up, even from an empty account, a line like "CHECKING → SAVINGS" shows which way the money goes, and the little swap button is right beside it and reads as part of that line.
+- As days pass, the graph and the transactions move along with today; nothing on screen reads as if there were only 30 days in total, or counts up to 30 and stays there.
+- However an account fails to load, whether the bank didn't answer or sent data that can't be used, it is the same simple screen, "FAILED TO LOAD ACCOUNT" and "TRY AGAIN": never the usual home screen with parts missing or marked unknown, and no explanation of what went wrong.

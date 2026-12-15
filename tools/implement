@@ -1,0 +1,57 @@
+#!/bin/zsh
+# The implementation side of the airgap, run as a Bazel action (//:bank_app).
+#
+#     tools/implement APP CHECKER OUT_TAR OUT_READBACK OUT_JSON -- INPUTS...
+#
+# Copies only the declared inputs (the app's spec, the language docs, the trace helpers
+# and the server contracts) into a fresh directory outside the repo, with the checker,
+# and has an agent write the app there from scratch. The agent may read only that
+# directory: no request, no intent log, no repo, no history, no previous code.
+set -e
+app=$1; checker=$2; out_tar=${3:A}; out_readback=${4:A}; out_json=${5:A}
+shift 5; [[ $1 == -- ]] && shift
+work=$(mktemp -d -t sprout-implement)
+for f in "$@"; do
+  [[ $f == $checker ]] && continue
+  mkdir -p $work/${f:h}; cp $f $work/$f
+done
+cp $checker $work/serve; chmod +x $work/serve
+mkdir -p $work/apps/$app $work/out
+cd $work
+spec() { for f in apps/$app/*.lean(N) apps/$app/constraints.md(N); do echo "=== $f ==="; cat $f; done; }
+SERVE=./serve claude -p --output-format json --setting-sources project \
+  --allowedTools "Read(./**)" "Glob" "Edit(./apps/$app/**)" "Write(./apps/$app/**)" "Bash(./serve --check *)" "Bash(tools/screens *)" \
+  -- "
+You write the sprout app apps/$app from scratch, from its spec alone. The spec is below:
+the .lean files are promises (Lean predicates over what the app is tapped, sends, gets
+back and shows; checked), and constraints.md says what no promise can check. That's all
+there is to know about what's wanted: build exactly an app that meets it, and decide
+anything it leaves open as a person would expect.
+
+The language: docs/LANGUAGE.md. Trace helpers: Sprout/Trace.lean. The server the app
+talks to: servers/*/contract.sprout. Write the app's .sprout files in apps/$app/.
+
+- Use a phone-shaped screen: \`screen 96 160;\`.
+- Make it look decent: clear layout, nothing overlapping, text that fits.
+- Server replies can be bad in every way the contract allows. Handle them.
+
+Run: ./serve --check apps/$app --limit 10000
+It explores the app's states, tapping every button and trying every reply the contract
+allows, and checks every promise on the trace to each. Fix anything broken, including
+crashes, by fixing the app. Then run tools/screens $app, which draws every distinct
+screen into out/screens.png, read that image, and fix anything that looks wrong.
+
+You may not argue your way out of the spec. \"Hard\", \"unusual\" or \"probably not
+intended\" is no reason to stop. Stop only if the spec truly can't be met, and then only
+with a counterexample: a first line that is exactly CANNOT, a line \`steps: ...\` with the
+steps that reach the situation (\`x,y\` taps, \`r:k:i\` replies), and, for each thing the
+app could show or send next, which promise it would break.
+
+Finish with a read-back, in plain words, at most 5 lines: the decisions you made that the
+spec left open and a person might want otherwise, the most important first, naming a
+screen by its number in out/screens.png where that helps.
+
+$(spec)" < /dev/null > $out_json
+python3 -c "import json,sys; open(sys.argv[2],'w').write(json.load(open(sys.argv[1])).get('result',''))" $out_json $out_readback
+tar -cf $out_tar -C apps/$app $(cd apps/$app && ls *.sprout(N))
+rm -rf $work

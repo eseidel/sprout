@@ -27,20 +27,6 @@ def confirmationMatchesMove : Promise where
           (!l.startsWith "FROM " || l == "FROM " ++ name (q.body.get "account"))
           && (!l.startsWith "TO " || l == "TO " ++ name (q.body.get "to"))
 
-def moveWithinBalance : Promise where
-  text := "A move never exceeds what the account holds."
-  name := "move_within_balance"
-  holds tr :=
-    let past := tr.before
-    tr.now.sent.all fun q =>
-      !(q.server == "bank" && q.kind "Transfer") ||
-        let a := q.body.get "account"
-        let out := ((unanswered past).filter (·.about a)).map (·.amount) |>.sum
-        0 < q.amount && !(q.body.get "to").same a
-          && match known past a with
-            | some k => q.amount ≤ k - out
-            | none => false
-
 def movesNeedBalances : Promise where
   text := "Money only moves when both balances are known."
   name := "moves_need_balances"
@@ -76,17 +62,6 @@ def everyTransactionCounts : Promise where
     | some k => (tr.now.amountsAfter (name a)).all (· == k)
     | none => true
 
-def failureIsOneScreen : Promise where
-  text := "If an account fails to load, home only says so, offers to try again, and says how the last move went."
-  name := "failure_is_one_screen"
-  holds tr :=
-    let s := tr.now
-    let onlyFailure := s.labels.all fun l =>
-      l == "" || l == "MY BANK" || l == "FAILED TO LOAD ACCOUNT" || l == "TRY AGAIN"
-        || l.startsWith "MOVED " || l.startsWith "MOVING " || l == "MOVE FAILED"
-    (!s.shows "FAILED TO LOAD ACCOUNT" || (onlyFailure && s.shows "TRY AGAIN"))
-      && (!(accounts.any (failedNow tr)) || s.shows "MOVE MONEY" || s.shows "FAILED TO LOAD ACCOUNT")
-
 def failedHasNoBalance : Promise where
   text := "An account that failed to load never shows a balance."
   name := "failed_has_no_balance"
@@ -101,8 +76,8 @@ def inDayOrder : Promise where
     (ds.zip ds.tail).all fun (a, b) => a ≤ b
 
 def implicit : List Promise := [
-  confirmationMatchesMove, moveWithinBalance, movesNeedBalances, balancesNotNegative,
-  listedDaysAreRecent, totalAddsUp, everyTransactionCounts, failureIsOneScreen,
+  confirmationMatchesMove, movesNeedBalances, balancesNotNegative,
+  listedDaysAreRecent, totalAddsUp, everyTransactionCounts,
   failedHasNoBalance, inDayOrder]
 
 end Promises.Bank

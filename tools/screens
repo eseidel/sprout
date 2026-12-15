@@ -6,8 +6,9 @@
 set -e
 cd "${0:A:h}/.."
 app=$1
-lake build serve >/dev/null
-.lake/build/bin/serve --screens apps/$app
+# $SERVE is a prebuilt checker (inside a build action); otherwise build it.
+if [[ -z $SERVE ]]; then lake build serve >/dev/null; SERVE=.lake/build/bin/serve; fi
+$SERVE --screens apps/$app
 python3 - <<'PY'
 import json, struct, zlib
 pal = [(0,0,0),(0,0,255),(0,170,0),(0,200,200),(220,0,0),(200,0,200),(240,220,0),(255,255,255)]

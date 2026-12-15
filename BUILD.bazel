@@ -1,0 +1,54 @@
+# The build, with one rule that matters: an app's code is the output of an action whose
+# only inputs are its spec, the language and its servers' contracts. The agent that
+# writes the code can't see the request, the intent log, the repo or the previous code.
+
+LEAN_SRCS = glob(["Sprout/**/*.lean"]) + [
+    "Sprout.lean",
+    "Harness/Serve.lean",
+    "apps/Promises.lean",
+    "lakefile.toml",
+    "lean-toolchain",
+    "lake-manifest.json",
+]
+
+BANK_SPEC = [
+    "apps/bank/Promises.lean",
+    "apps/bank/Implicit.lean",
+    "apps/bank/Observe.lean",
+    "apps/bank/constraints.md",
+]
+
+# The checker, built with Bank's promises compiled in.
+genrule(
+    name = "bank_checker",
+    srcs = LEAN_SRCS + BANK_SPEC,
+    outs = ["bank_checker"],
+    cmd = """
+        set -e
+        work=$$(mktemp -d)
+        for f in $(SRCS); do mkdir -p $$work/$$(dirname $$f); cp $$f $$work/$$f; done
+        (cd $$work && lake build serve >&2)
+        cp $$work/.lake/build/bin/serve $@
+    """,
+    tags = ["no-sandbox"],
+)
+
+# Bank's code, written from its spec alone.
+genrule(
+    name = "bank_app",
+    srcs = BANK_SPEC + [
+        "docs/LANGUAGE.md",
+        "Sprout/Trace.lean",
+        "servers/bank/contract.sprout",
+        "tools/screens",
+        ":bank_checker",
+    ],
+    outs = [
+        "bank_app.tar",
+        "bank_readback.txt",
+        "bank_agent.json",
+    ],
+    cmd = "$(location tools/implement) bank $(location :bank_checker) $(OUTS) -- $(SRCS)",
+    tools = ["tools/implement"],
+    tags = ["no-sandbox", "requires-network"],
+)
