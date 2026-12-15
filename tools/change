@@ -1,7 +1,13 @@
 #!/bin/zsh
-# Ask an agent to change an app, in plain English. It edits apps/APP, keeps the app's
-# promises and adds its own, and checks the result. Its last lines read back what it
-# decided. Timings go to out/timing.log.
+# Ask for a change to an app, in plain English. Two agents, kept apart:
+#
+# 1. The spec agent turns the request into promises (apps/APP/Promises.lean): what must
+#    always or never happen, as predicates over the app's trace. It can't touch the app.
+# 2. The implementation agent changes the app until every promise holds. It can't touch
+#    the promises, so it can't make a change pass by weakening one.
+#
+# Proofs, by a third agent that can touch neither, come later. The read-back goes to
+# out/change.txt; timings to out/timing.log.
 #
 #     tools/change APP "Show my transactions."
 set -e
@@ -12,10 +18,8 @@ mkdir -p apps/$app out
 pfile=apps/$app/Promises.lean
 t0=$(date +%s)
 lake build serve >/dev/null
-t1=$(date +%s)
 echo "change $app: \"${text:0:60}\"" >> out/timing.log
-# Everything the agent would otherwise spend turns reading: the language, the app and
-# the contracts of the servers it uses.
+# Everything the agents would otherwise spend turns reading.
 context=$( {
   echo "=== docs/LANGUAGE.md ==="; cat docs/LANGUAGE.md
   echo "=== Sprout/Trace.lean ==="; cat Sprout/Trace.lean
@@ -25,48 +29,87 @@ context=$( {
     echo "=== servers/$s/contract.sprout ==="; cat servers/$s/contract.sprout
   done
 } )
-claude -p --output-format json --allowedTools "Read" "Edit" "Write" "Glob" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" "Bash(tools/screens *)" -- "
+
+log() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))
+open(sys.argv[2], 'w').write(r.get('result', ''))
+with open('out/timing.log', 'a') as f:
+    f.write(f"  {sys.argv[1].split('/')[-1][:-5]}: {r.get('duration_ms', 0)/1000:.0f} s, {r.get('num_turns')} turns, ${r.get('total_cost_usd', 0):.2f}\n")
+PY
+}
+
+claude -p --output-format json \
+  --allowedTools "Read" "Glob" "Edit($pfile)" "Write($pfile)" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" \
+  -- "
+You write the spec for a change to the sprout app in apps/$app. Another agent will change
+the app afterwards to meet your spec; you don't change the app. The request, in the
+user's words:
+
+    $text
+
+Turn it into promises in $pfile: what must always or never happen for the request to be
+met, each as a Lean predicate over what was tapped, sent, replied and shown (see Promises
+in the docs; Sprout/Trace.lean has the helpers). Never over the app's state or functions.
+Say what the user asked for, no more and no less. Never weaken or remove an existing
+promise. If part of the request is only taste that nothing observable must always or
+never satisfy, leave that part to the implementation.
+
+Then run: lake build serve
+and: .lake/build/bin/serve --check apps/$app --limit 10000
+Fix any error in your promises. A new promise that the current app breaks is expected:
+it shows the spec says something new.
+
+Finish with at most 3 lines for the user: each promise you added or changed, in plain
+words, and whether the app breaks it now; or that the request needed no new promise.
+
+The docs, trace helpers, current promises, app and server contracts are below; don't
+read them again.
+
+$context" < /dev/null > out/spec.json
+log out/spec.json out/spec.txt
+t1=$(date +%s)
+
+claude -p --output-format json \
+  --allowedTools "Read" "Glob" "Edit(apps/$app/*.sprout)" "Write(apps/$app/*.sprout)" "Bash(.lake/build/bin/serve --check *)" "Bash(tools/screens *)" \
+  --disallowedTools "Edit($pfile)" "Write($pfile)" \
+  -- "
 You are changing the sprout app in apps/$app (it may be empty: then you are creating it).
 The request, in the user's words:
 
     $text
 
-The language docs, the trace helpers, the app's promises, every .sprout file in apps/$app,
-and the contract of each server the app uses are below, as they are now; don't read them again. Then make the change.
+The spec is $pfile (below, already updated for this request by the spec agent, who said:
+$(cat out/spec.txt)
+). Change the app until every promise holds. You can't edit the promises: if one can't be
+met, or contradicts the request, stop and say so instead.
 
 - Use a phone-shaped screen: declare \`screen 96 160;\` if the app has no screen yet.
 - Make it look decent: clear layout, nothing overlapping, text that fits.
 - Server replies can be bad in every way the contract allows. Handle them.
-- Promises are your bookkeeping, in $pfile (see Promises in the docs; Sprout/Trace.lean
-  has the helpers). Add one, without asking, for each thing the user's requests say must
-  always or never happen, and for each rule your design relies on (for example, a move
-  never exceeds the balance). A promise is a Lean predicate over what was tapped, sent,
-  replied and shown, never over the app's state or functions. Never weaken or remove one.
-  After editing promises, run: lake build serve
 
-Then run: .lake/build/bin/serve --check apps/$app --limit 10000
+Run: .lake/build/bin/serve --check apps/$app --limit 10000
 It explores the app's states, tapping every button and trying every reply the contract
-allows. Fix anything it reports as broken, including crashes, by fixing the app.
+allows, and checks every promise on the way to each. Fix anything broken, including
+crashes, by fixing the app.
 
 Then look at the app: run tools/screens $app, which draws every distinct screen the app
 can show into out/screens.png (numbered; out/screens.json has the steps to reach each),
 and read that image. Fix overlapping or clipped text, misaligned layout, and screens a
 person would find confusing.
 
-Finish with a read-back for the user, in plain words, at most 6 lines:
+Finish with a read-back for the user, in plain words, at most 5 lines:
 - the decisions you made that they might want to change (the most important first),
   naming a screen by its number in out/screens.png where that helps;
 - then one line: \"Also handled: ...\" listing the smaller details briefly.
-Mention promises only as a count of those you added, unless one blocked the change.
 
-$context" < /dev/null > out/change.json
+The docs, trace helpers, promises, app and server contracts are below, as they were
+before the spec agent ran: read $pfile again for the new promises.
+
+$context" < /dev/null > out/impl.json
+log out/impl.json out/impl.txt
 t2=$(date +%s)
-python3 - <<'PY'
-import json
-r = json.load(open('out/change.json'))
-open('out/change.txt', 'w').write(r.get('result', ''))
-print(r.get('result', ''))
-with open('out/timing.log', 'a') as f:
-    f.write(f"agent {r.get('duration_ms', 0)/1000:.0f} s, model {r.get('duration_api_ms', 0)/1000:.0f} s, {r.get('num_turns')} turns, ${r.get('total_cost_usd', 0):.2f}\n")
-PY
-echo "build $((t1 - t0)) s, total $((t2 - t0)) s" >> out/timing.log
+{ echo "Spec: $(cat out/spec.txt)"; echo; cat out/impl.txt; } > out/change.txt
+cat out/change.txt
+echo "  spec $((t1 - t0)) s, implementation $((t2 - t1)) s, total $((t2 - t0)) s" >> out/timing.log

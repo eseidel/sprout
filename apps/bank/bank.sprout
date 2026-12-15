@@ -129,12 +129,15 @@ fn on_bank(st: State, req: BankRequest, reply: BankReply, inout ctx: Ctx) -> Sta
   let next = st;
   if req.kind != Kind.Transfer {
     let old = ledger(st, req.account);
-    // Balances hold still while a transfer is under way: this history may or may not
-    // include it. Skip it, and ask again when the transfer is settled. A failure keeps
-    // the balance we have. It isn't retried by itself, or a bank that always fails would
-    // be asked without end.
+    // A failure keeps the balance we have. It isn't retried by itself, or a bank that
+    // always fails would be asked without end. A history that comes while a transfer is
+    // under way may or may not include it, so neither it nor the balance we have is
+    // right: show the account as loading, and ask again when the transfer is settled.
     if old.status == Status.Ready && (st.stage == Stage.Sending || !reply.ok) {
       old.feed = Feed.Stopped;
+      if reply.ok {
+        old.status = Status.Loading;
+      }
       set_ledger(&next, req.account, old);
       return next;
     }
@@ -159,11 +162,11 @@ fn on_bank(st: State, req: BankRequest, reply: BankReply, inout ctx: Ctx) -> Sta
   return next;
 }
 
-// Ask afresh for each loaded account whose updates stopped.
+// Ask afresh for each account whose updates stopped.
 fn resume(inout st: State, inout ctx: Ctx) {
   for a in [Account.Checking, Account.Savings] {
     let l = ledger(st, a);
-    if stopped(l) {
+    if l.feed == Feed.Stopped {
       l.feed = Feed.Live;
       set_ledger(&st, a, l);
       ask(&ctx.bank, history_of(a));

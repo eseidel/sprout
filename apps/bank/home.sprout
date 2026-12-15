@@ -10,7 +10,7 @@ fn view(st: State) -> List {
   if st.page == Page.Move {
     return move_page(st);
   }
-  return [heading(st)]
+  return heading(st)
     ++ overview(st)
     ++ account_card(2, st, Account.Checking, Msg.ShowChecking)
     ++ account_card(49, st, Account.Savings, Msg.ShowSavings)
@@ -22,8 +22,7 @@ fn load_failed(st: State) -> List {
   let items = [
     centered(152, "MY BANK", Color.Black),
     centered(92, "FAILED TO LOAD ACCOUNT", Color.Black),
-    button(18, 68, 60, 15, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
-  ];
+  ] ++ rounded(18, 68, 60, 15, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry);
   // How the last move went, until it has been seen.
   if st.stage != Stage.Choosing {
     return items ++ move_bar(st);
@@ -32,11 +31,11 @@ fn load_failed(st: State) -> List {
 }
 
 // The title, or a warning when the bank has stopped sending changes.
-fn heading(st: State) -> Draw {
+fn heading(st: State) -> List {
   if out_of_date(st) {
-    return button(8, 150, 80, 9, "OUT OF DATE. RETRY", Color.Red, Color.White, Msg.Retry);
+    return rounded(8, 150, 80, 9, "OUT OF DATE. RETRY", Color.Red, Color.White, Msg.Retry);
   }
-  return centered(152, "MY BANK", Color.Black);
+  return [centered(152, "MY BANK", Color.Black)];
 }
 
 // The total and its graph. Without both accounts there is no total.
@@ -62,7 +61,7 @@ fn account_card(x: Int, st: State, a: Account, m: Msg) -> List {
   let items = [];
   if st.shown == a {
     ink = Color.White;
-    items = [button(x, 73, 45, 22, "", Color.Blue, Color.White, m)];
+    items = rounded(x, 73, 45, 22, "", Color.Blue, Color.White, m);
   } else {
     items = outlined(x, 73, 45, 22, "", m);
   }
@@ -218,18 +217,18 @@ fn entry_row(y: Int, e: Entry, now: Int) -> List {
 // The bar along the bottom: start moving money, or how the current move is going.
 fn move_bar(st: State) -> List {
   if st.stage == Stage.Sending {
-    return [button(3, 2, 90, 13, "MOVING " ++ dollars(st.amount) ++ "...",
-      Color.Black, Color.White, Msg.OpenMove)];
+    return rounded(3, 2, 90, 13, "MOVING " ++ dollars(st.amount) ++ "...",
+      Color.Black, Color.White, Msg.OpenMove);
   }
   if st.stage == Stage.Done {
-    return [button(3, 2, 90, 13, "MOVED " ++ dollars(st.amount),
-      Color.Green, Color.Black, Msg.OpenMove)];
+    return rounded(3, 2, 90, 13, "MOVED " ++ dollars(st.amount),
+      Color.Green, Color.Black, Msg.OpenMove);
   }
   if st.stage == Stage.Refused {
-    return [button(3, 2, 90, 13, "MOVE FAILED", Color.Red, Color.White, Msg.OpenMove)];
+    return rounded(3, 2, 90, 13, "MOVE FAILED", Color.Red, Color.White, Msg.OpenMove);
   }
   if both_ready(st) {
-    return [button(3, 2, 90, 13, "MOVE MONEY", Color.Blue, Color.White, Msg.OpenMove)];
+    return rounded(3, 2, 90, 13, "MOVE MONEY", Color.Blue, Color.White, Msg.OpenMove);
   }
   return [centered(6, "TO MOVE MONEY LOAD BOTH", Color.Black)];
 }

@@ -166,9 +166,26 @@ def inDayOrder : Promise where
     let ds := rowDays tr.now
     (ds.zip ds.tail).all fun (a, b) => a ≤ b
 
+/-- Every button's left, bottom, width, height and fill, in screen coordinates. -/
+partial def buttonBoxes (items : List Value) (ox oy : Int := 0) :
+    List (Int × Int × Int × Int × Color) :=
+  items.flatMap fun v => match v with
+    | .button x y w h _ fill _ _ => [(ox + x, oy + y, w, h, fill)]
+    | .group x y _ _ kids => buttonBoxes kids (ox + x) (oy + y)
+    | _ => []
+
+def buttonsAreRounded : Promise where
+  text := "Every button has rounded corners."
+  name := "buttons_are_rounded"
+  holds tr :=
+    let screen := tr.now.screen
+    (buttonBoxes screen).all fun (x, y, w, h, fill) =>
+      [(x, y), (x + w - 1, y), (x, y + h - 1), (x + w - 1, y + h - 1)].all fun corner =>
+        pixel screen corner != fill
+
 def all : List Promise := [
   confirmationMatchesMove, moveWithinBalance, movesNeedBalances, balancesNotNegative,
   listedDaysAreRecent, totalAddsUp, everyTransactionCounts, failureIsOneScreen,
-  failedHasNoBalance, inDayOrder]
+  failedHasNoBalance, inDayOrder, buttonsAreRounded]
 
 end Promises.Bank

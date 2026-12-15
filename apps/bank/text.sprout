@@ -19,11 +19,32 @@ fn right_text(right: Int, y: Int, s: String, c: Color) -> Draw {
   return text(right - text_width(s), y, s, c);
 }
 
-// A white button with a black edge.
-fn outlined(x: Int, y: Int, w: Int, h: Int, label: String, m: Msg) -> List {
+// A filled button with rounded corners. `button` draws square ones, so each corner is
+// painted over in the page's white.
+fn rounded(x: Int, y: Int, w: Int, h: Int, label: String, fill: Color, ink: Color,
+    m: Msg) -> List {
   return [
-    button(x, y, w, h, "", Color.Black, Color.Black, m),
+    button(x, y, w, h, label, fill, ink, m),
+    rect(x, y, 2, 1, Color.White),
+    rect(x, y + 1, 1, 1, Color.White),
+    rect(x + w - 2, y, 2, 1, Color.White),
+    rect(x + w - 1, y + 1, 1, 1, Color.White),
+    rect(x, y + h - 1, 2, 1, Color.White),
+    rect(x, y + h - 2, 1, 1, Color.White),
+    rect(x + w - 2, y + h - 1, 2, 1, Color.White),
+    rect(x + w - 1, y + h - 2, 1, 1, Color.White),
+  ];
+}
+
+// A white button with a black edge and rounded corners.
+fn outlined(x: Int, y: Int, w: Int, h: Int, label: String, m: Msg) -> List {
+  return rounded(x, y, w, h, "", Color.Black, Color.Black, m) ++ [
     button(x + 1, y + 1, w - 2, h - 2, label, Color.White, Color.Black, m),
+    // The edge, carried around each corner.
+    rect(x + 1, y + 1, 1, 1, Color.Black),
+    rect(x + w - 2, y + 1, 1, 1, Color.Black),
+    rect(x + 1, y + h - 2, 1, 1, Color.Black),
+    rect(x + w - 2, y + h - 2, 1, 1, Color.Black),
   ];
 }
 
