@@ -7,7 +7,7 @@ import Sprout.Syntax
 struct State { balance: Int, page: Page }
 enum Page { Home, Confirm }
 
-fn view(st: State) -> List {
+fn view(st: State) -> List<Draw> {
   let label = "$" ++ str(st.balance);
   if st.page == Page.Home { return [text(10, 54, label, Color.Black)]; }
   return [];
@@ -122,12 +122,16 @@ def keywords : List String := ["uses", "for", "in", "screen", "promise", "fn", "
 
 def isUpper (s : String) : Bool := s.front.isUpper
 
-def parseTy : P Ty := do
+partial def parseTy : P Ty := do
   match ← ident with
+  | "List" => do
+    expect "<"
+    let t ← parseTy
+    expect ">"
+    return .list t
   | "Int" => return .int
   | "Bool" => return .bool
   | "String" => return .string
-  | "List" => return .list
   | "Draw" => return .draw
   | "Fn" => return .fn
   | "Unit" => return .unit

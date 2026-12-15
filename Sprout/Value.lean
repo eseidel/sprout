@@ -75,7 +75,7 @@ def Value.isDraw : Value → Bool
 /-- Does `v` have type `t`? -/
 def Value.hasTy (v : Value) (t : Ty) : Bool :=
   match t, v with
-  | .unit, .unit | .int, .int _ | .bool, .bool _ | .string, .str _ | .list, .list _
+  | .unit, .unit | .int, .int _ | .bool, .bool _ | .string, .str _ | .list _, .list _
   | .fn, .fn _ => true
   | .draw, v => v.isDraw
   | .named n, .record m _ => n == m

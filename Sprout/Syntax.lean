@@ -52,7 +52,9 @@ inductive Stmt where
   deriving Repr, Inhabited
 
 inductive Ty where
-  | int | bool | string | list | draw | fn | unit
+  | int | bool | string | draw | fn | unit
+  /-- `List<T>`: a list of `T`s. -/
+  | list : Ty → Ty
   | named : String → Ty
   deriving Repr, DecidableEq, Inhabited
 

@@ -33,8 +33,8 @@ struct Moved { amount: Int, day: Int, after: Int, found: Bool }
 // `today` and `version` are from the bank's latest history, and `seen` is how many
 // entries it had. `moves` is every transfer made in this app, oldest first.
 struct Ledger {
-  status: Status, feed: Feed, today: Int, version: Int, opening: Int, entries: List,
-  seen: Int, moves: List,
+  status: Status, feed: Feed, today: Int, version: Int, opening: Int, entries: List<Entry>,
+  seen: Int, moves: List<Moved>,
 }
 
 struct State {
@@ -280,7 +280,7 @@ fn balance(l: Ledger) -> Int {
   return total;
 }
 
-fn count_on(entries: List, day: Int) -> Int {
+fn count_on(entries: List<Entry>, day: Int) -> Int {
   let n = 0;
   for e in entries {
     if e.day == day {
@@ -369,7 +369,7 @@ fn read_history(old: Ledger, reply: BankReply) -> Ledger {
   return l;
 }
 
-fn none_found(moves: List) -> List {
+fn none_found(moves: List<Moved>) -> List<Moved> {
   let out = [];
   for m in moves {
     let n = m;
@@ -382,7 +382,7 @@ fn none_found(moves: List) -> List {
 // Mark `e`, the bank's entry number `index` of its day, if it could be one of `moves`,
 // and note in that move exactly where the bank has it. Moves from before `start` have
 // left the bank's history, so a new entry of the same amount isn't one of them.
-fn find_move(inout moves: List, inout e: Entry, index: Int, start: Int) {
+fn find_move(inout moves: List<Moved>, inout e: Entry, index: Int, start: Int) {
   let out = [];
   for m in moves {
     let n = m;
@@ -397,7 +397,7 @@ fn find_move(inout moves: List, inout e: Entry, index: Int, start: Int) {
 }
 
 // `entries` with `new` after everything on or before its day.
-fn insert(entries: List, new: Entry) -> List {
+fn insert(entries: List<Entry>, new: Entry) -> List<Entry> {
   let out = [];
   let placed = false;
   for e in entries {

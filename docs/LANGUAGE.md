@@ -17,7 +17,7 @@ fn on_ok(inout st: State) {
   st.page = Page.Home;
 }
 
-fn view(st: State) -> List {
+fn view(st: State) -> List<Draw> {
   if st.page == Page.Home {
     return [text(10, 54, "$" ++ str(st.balance), Color.Black)];
   }
@@ -43,8 +43,8 @@ fn view(st: State) -> List {
   the block, so separate branches may each `let` the same name.
 - **Struct literals list every field.**
 - **Types:** `Int` (32-bit; overflow and division by zero are errors), `Bool`,
-  `String`, `List`, `Draw` (one drawing item), `Fn`, and your structs and enums. `List`
-  has no element type. Types are checked when a function is called and when it returns.
+  `String`, `List<T>` (a list of `T`s: `List<Draw>`, `List<Entry>`), `Draw` (one drawing
+  item), `Fn`, and your structs and enums. Types are checked when a function is called and when it returns.
 - **Strings and lists** join with `++`. `str(n)` formats an `Int`; `len(x)` is a
   string's or list's length; `at(list, i)` is item `i` (from 0; out of range is an
   error). `min(a, b)`, `max(a, b)`, `abs(n)`.
@@ -71,7 +71,7 @@ Colors: `Color.Black`, `Blue`, `Green`, `Cyan`, `Red`, `Magenta`, `Yellow`, `Whi
 ## An app
 
 - `fn init() -> State`: the state the app starts in.
-- `fn view(st: State) -> List`: what to show.
+- `fn view(st: State) -> List<Draw>`: what to show.
 - What a button's `action` is, in one of two styles:
   - a function `fn on_x(inout st: State)`, called with the state when the button is
     tapped; or

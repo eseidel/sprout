@@ -22,7 +22,7 @@ fn right_text(right: Int, y: Int, s: String, c: Color) -> Draw {
 // A filled button with rounded corners. `button` draws square ones, so each corner is
 // painted over in the page's white.
 fn rounded(x: Int, y: Int, w: Int, h: Int, label: String, fill: Color, ink: Color,
-    m: Msg) -> List {
+    m: Msg) -> List<Draw> {
   return [
     button(x, y, w, h, label, fill, ink, m),
     rect(x, y, 2, 1, Color.White),
@@ -37,7 +37,7 @@ fn rounded(x: Int, y: Int, w: Int, h: Int, label: String, fill: Color, ink: Colo
 }
 
 // A white button with a black edge and rounded corners.
-fn outlined(x: Int, y: Int, w: Int, h: Int, label: String, m: Msg) -> List {
+fn outlined(x: Int, y: Int, w: Int, h: Int, label: String, m: Msg) -> List<Draw> {
   return rounded(x, y, w, h, "", Color.Black, Color.Black, m) ++ [
     button(x + 1, y + 1, w - 2, h - 2, label, Color.White, Color.Black, m),
     // The edge, carried around each corner.

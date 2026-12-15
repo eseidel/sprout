@@ -3,7 +3,7 @@
 // declines a purchase checking can't cover. Not proved: its replies are checked against
 // the contract instead.
 
-struct BankServer { day: Int, version: Int, checking: List, savings: List }
+struct BankServer { day: Int, version: Int, checking: List<Txn>, savings: List<Txn> }
 struct BankStep { server: BankServer, answered: Bool, reply: BankReply }
 
 fn bank_start() -> BankServer {
@@ -16,14 +16,14 @@ fn bank_start() -> BankServer {
   };
 }
 
-fn history(srv: BankServer, a: Account) -> List {
+fn history(srv: BankServer, a: Account) -> List<Txn> {
   if a == Account.Savings {
     return srv.savings;
   }
   return srv.checking;
 }
 
-fn total(txns: List) -> Int {
+fn total(txns: List<Txn>) -> Int {
   let sum = 0;
   for t in txns {
     sum = sum + t.amount;
@@ -32,7 +32,7 @@ fn total(txns: List) -> Int {
 }
 
 // The last 30 days of `txns`, with the balance before them.
-fn window(srv: BankServer, txns: List) -> BankReply {
+fn window(srv: BankServer, txns: List<Txn>) -> BankReply {
   let opening = 0;
   let recent = [];
   for t in txns {

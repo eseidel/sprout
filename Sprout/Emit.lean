@@ -24,9 +24,9 @@ structure Ctx where
 
 def q (x : String) : String := s!"«{x}»"
 
-def tyStr (c : Ctx) : Ty → String
+partial def tyStr (c : Ctx) : Ty → String
   | .int => "Int" | .bool => "Bool" | .string => "String" | .unit => "Unit"
-  | .list => s!"List (Item {c.action})"
+  | .list t => s!"List ({tyStr c t})"
   | .draw => s!"Item {c.action}"
   | .fn => "Unit"
   | .named n => n

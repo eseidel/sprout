@@ -17,7 +17,7 @@ struct Txn { day: Int, amount: Int }
 // For a history: `today` is the current day, `opening` the balance before the window,
 // `txns` the transactions from day `today - 29` to `today`, and `version` goes up
 // whenever the account changes.
-struct BankReply { ok: Bool, version: Int, today: Int, opening: Int, txns: List }
+struct BankReply { ok: Bool, version: Int, today: Int, opening: Int, txns: List<Txn> }
 
 fn txn(day: Int, amount: Int) -> Txn {
   return Txn { day: day, amount: amount };
@@ -27,7 +27,7 @@ fn failed_reply() -> BankReply {
   return BankReply { ok: false, version: 0, today: 0, opening: 0, txns: [] };
 }
 
-fn history_reply(version: Int, today: Int, opening: Int, txns: List) -> BankReply {
+fn history_reply(version: Int, today: Int, opening: Int, txns: List<Txn>) -> BankReply {
   return BankReply { ok: true, version: version, today: today, opening: opening, txns: txns };
 }
 
@@ -44,7 +44,7 @@ fn bank_allows(req: BankRequest, reply: BankReply) -> Bool {
 // Example replies to `req` that apps are checked against: histories that fail, are
 // empty, repeat an entry, arrive out of order, fall outside the window, overdraw, or
 // hold enormous amounts.
-fn bank_replies(req: BankRequest) -> List {
+fn bank_replies(req: BankRequest) -> List<BankReply> {
   if req.kind == Kind.Transfer {
     return [history_reply(0, 0, 0, []), failed_reply()];
   }
