@@ -3,6 +3,8 @@ import Sprout.Draw
 import Sprout.App
 import Sprout.Parse
 import Sprout.Clean
+import Sprout.Model
 import Sprout.Emit
 import Sprout.Check
+import Sprout.Diff
 import Sprout.Trace

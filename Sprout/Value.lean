@@ -53,20 +53,35 @@ inductive Value where
   | cap : String → List Value → Value
   deriving Inhabited
 
-partial def Value.show : Value → String
+mutual
+
+def Value.show : Value → String
   | .unit => "()"
   | .int n => toString n
   | .bool b => toString b
   | .str s => s!"\"{s}\""
-  | .list vs => "[" ++ ", ".intercalate (vs.map Value.show) ++ "]"
-  | .record n fs => n ++ " { " ++ ", ".intercalate (fs.map fun (k, v) => s!"{k}: {v.show}") ++ " }"
+  | .list vs => "[" ++ Value.showList vs ++ "]"
+  | .record n fs => n ++ " { " ++ Value.showFields fs ++ " }"
   | .tag e c => s!"{e}.{c}"
   | .fn f => f
   | .rect x y w h _ => s!"rect({x}, {y}, {w}, {h})"
   | .text x y s _ => s!"text({x}, {y}, \"{s}\")"
   | .button x y w h l _ _ a => s!"button({x}, {y}, {w}, {h}, \"{l}\", {a.show})"
-  | .group x y w h vs => s!"group({x}, {y}, {w}, {h}, {(Value.list vs).show})"
-  | .cap t sent => s!"<{t} capability{if sent.isEmpty then "" else s!", sent {(Value.list sent).show}"}>"
+  | .group x y w h vs => s!"group({x}, {y}, {w}, {h}, [{Value.showList vs}])"
+  | .cap t sent => s!"<{t} capability{if sent.isEmpty then "" else s!", sent [{Value.showList sent}]"}>"
+
+/-- The values, separated by commas. -/
+def Value.showList : List Value → String
+  | [] => ""
+  | [v] => v.show
+  | v :: vs => v.show ++ ", " ++ Value.showList vs
+
+def Value.showFields : List (String × Value) → String
+  | [] => ""
+  | [(k, v)] => s!"{k}: {v.show}"
+  | (k, v) :: fs => s!"{k}: {v.show}, " ++ Value.showFields fs
+
+end
 
 def Value.isDraw : Value → Bool
   | .rect .. | .text .. | .button .. | .group .. => true

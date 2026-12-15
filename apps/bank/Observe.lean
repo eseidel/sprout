@@ -74,11 +74,11 @@ def rowDays (s : Step) : List Int :=
   (s.labels.dropWhile (!·.startsWith "LATEST")).filterMap daysAgo?
 
 /-- Every button's left, bottom, width, height and fill, in screen coordinates. -/
-partial def buttonBoxes (items : List Value) (ox oy : Int := 0) :
-    List (Int × Int × Int × Int × Color) :=
-  items.flatMap fun v => match v with
-    | .button x y w h _ fill _ _ => [(ox + x, oy + y, w, h, fill)]
-    | .group x y _ _ kids => buttonBoxes kids (ox + x) (oy + y)
-    | _ => []
+def buttonBoxes (items : List Value) (ox oy : Int := 0) : List (Int × Int × Int × Int × Color) :=
+  match items with
+  | [] => []
+  | .button x y w h _ fill _ _ :: rest => ([(ox + x, oy + y, w, h, fill)]) ++ buttonBoxes rest ox oy
+  | .group x y _ _ kids :: rest => (buttonBoxes kids (ox + x) (oy + y)) ++ buttonBoxes rest ox oy
+  | _ :: rest => buttonBoxes rest ox oy
 
 end Promises.Bank

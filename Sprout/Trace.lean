@@ -97,7 +97,7 @@ def Value.same (a b : Value) : Bool := a.show == b.show
 /-! ## Screens -/
 
 /-- Every text and button label on a screen, in drawing order. -/
-partial def labelsOf : List Value → List String
+def labelsOf : List Value → List String
   | [] => []
   | .text _ _ s _ :: rest => s :: labelsOf rest
   | .button _ _ _ _ l _ _ _ :: rest => l :: labelsOf rest
@@ -105,7 +105,7 @@ partial def labelsOf : List Value → List String
   | _ :: rest => labelsOf rest
 
 /-- The label of the topmost button under `pos`, if any. -/
-partial def labelAt (items : List Value) (pos : Pos) : Option String :=
+def labelAt (items : List Value) (pos : Pos) : Option String :=
   let rec relabel : Value → Value
     | .button x y w h l f i _ => .button x y w h l f i (.str l)
     | .group x y w h kids => .group x y w h (kids.map relabel)
@@ -148,14 +148,15 @@ def dollarsOf? (s : String) : Option Int :=
 
 /-- Every text and button label, with where it is drawn on screen: left edge, baseline
 and width (the font is 4 pixels a character). -/
-partial def placed (items : List Value) (ox oy : Int := 0) : List (String × Int × Int × Int) :=
-  items.flatMap fun v => match v with
-    | .text x y s _ => [(s, ox + x, oy + y, 4 * s.length - 1)]
-    | .button x y w h l _ _ _ =>
-      let tw : Int := 4 * l.length - 1
-      [(l, ox + x + (w - tw) / 2, oy + y + (h - 5) / 2, tw)]
-    | .group x y _ _ kids => placed kids (ox + x) (oy + y)
-    | _ => []
+def placed (items : List Value) (ox oy : Int := 0) : List (String × Int × Int × Int) :=
+  match items with
+  | [] => []
+  | .text x y s _ :: rest => [(s, ox + x, oy + y, (4 * s.length - 1 : Int))] ++ placed rest ox oy
+  | .button x y w h l _ _ _ :: rest =>
+    let tw : Int := 4 * l.length - 1
+    [(l, ox + x + (w - tw) / 2, oy + y + (h - 5) / 2, tw)] ++ placed rest ox oy
+  | .group x y _ _ kids :: rest => (placed kids (ox + x) (oy + y)) ++ placed rest ox oy
+  | _ :: rest => placed rest ox oy
 
 /-- The amounts that belong to `label`, read the way a person would: drawn on the same
 line to its right, or just below it in the same column. (A semantics tree would say

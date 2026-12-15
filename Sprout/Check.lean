@@ -155,6 +155,40 @@ def check (p : Program) (promises : List Promise) (limit : Nat := 100000) : Repo
     states := i
     complete := i == nodes.size && nodes.size < limit }
 
+/-- Follow `events` from launch, as the checker would (`x,y` taps, `r:k:i` replies),
+and the trace that results: a counterexample, replayed. -/
+def replay (p : Program) (events : List Event) : Except String Trace := do
+  let w0 ← launchW p
+  let (s0, ids0, next0) := stepTo p w0 .launch [] 0
+  let mut w := w0
+  let mut ids := ids0
+  let mut next := next0
+  let mut tr : Trace := [s0]
+  for ev in events do
+    match ev with
+    | .tap pos =>
+      let items ← view p w.st
+      let label := (labelAt items pos).getD ""
+      w ← tapW p w pos
+      let (st, ids', next') := stepTo p w (.tap pos label) ids next
+      tr := tr ++ [st]; ids := ids'; next := next'
+    | .reply k i =>
+      let some (srv, req) := w.pending[k]? | throw s!"no pending request {k}"
+      let rs ← allowedReplies p w k
+      let some r := rs[i]? | throw s!"the contract has no reply {i}"
+      let q : Request := { server := srv, body := req, id := ids.getD k 0 }
+      w ← deliver p w k r
+      let (st, ids', next') := stepTo p w (.reply q r) (ids.eraseIdx k) next
+      tr := tr ++ [st]; ids := ids'; next := next'
+  return tr
+
+def Event.parse (s : String) : Option Event :=
+  match s.splitOn ":" with
+  | ["r", k, i] => do pure (.reply (← k.toNat?) (← i.toNat?))
+  | _ => match s.splitOn "," with
+    | [x, y] => do pure (.tap ((← x.toInt?), (← y.toInt?)))
+    | _ => none
+
 /-- Every reachable state, breadth first: each world, its parent and the step from it. -/
 def explore (p : Program) (limit : Nat) : Except String (Array (World × Nat × Event)) := do
   let w0 ← launchW p

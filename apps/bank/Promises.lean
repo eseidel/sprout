@@ -23,11 +23,12 @@ def buttonsAreRounded : Promise where
 def mentions (label word : String) : Bool := (label.toUpper.splitOn word).length > 1
 
 /-- Every labelled button's label, bottom and height, in screen coordinates. -/
-partial def labelledButtons (items : List Value) (oy : Int := 0) : List (String × Int × Int) :=
-  items.flatMap fun v => match v with
-    | .button _ y _ h l _ _ _ => if l == "" then [] else [(l.toUpper, oy + y, h)]
-    | .group _ y _ _ kids => labelledButtons kids (oy + y)
-    | _ => []
+def labelledButtons (items : List Value) (oy : Int := 0) : List (String × Int × Int) :=
+  match items with
+  | [] => []
+  | .button _ y _ h l _ _ _ :: rest => (if l == "" then [] else [(l.toUpper, oy + y, h)]) ++ labelledButtons rest oy
+  | .group _ y _ _ kids :: rest => (labelledButtons kids (oy + y)) ++ labelledButtons rest oy
+  | _ :: rest => labelledButtons rest oy
 
 /-- The buttons that set how much to move: `+1`, `+$100`, and `ALL`, `MAX` and `CLEAR`
 beside them. None on a screen without a `+` button. -/
@@ -59,11 +60,12 @@ def shownSource (s : Step) : Option String :=
     else none
 
 /-- Every text on screen that isn't a button's label, in capitals: left, bottom, width. -/
-partial def plainTexts (items : List Value) (ox oy : Int := 0) : List (String × Int × Int × Int) :=
-  items.flatMap fun v => match v with
-    | .text x y l _ => if l == "" then [] else [(l.toUpper, ox + x, oy + y, 4 * l.length - 1)]
-    | .group x y _ _ kids => plainTexts kids (ox + x) (oy + y)
-    | _ => []
+def plainTexts (items : List Value) (ox oy : Int := 0) : List (String × Int × Int × Int) :=
+  match items with
+  | [] => []
+  | .text x y l _ :: rest => (if l == "" then [] else [(l.toUpper, ox + x, oy + y, (4 * l.length - 1 : Int))]) ++ plainTexts rest ox oy
+  | .group x y _ _ kids :: rest => (plainTexts kids (ox + x) (oy + y)) ++ plainTexts rest ox oy
+  | _ :: rest => plainTexts rest ox oy
 
 /-- Which way the money goes, as the screen says it: a line whose only text is the two
 accounts' names, each its own text, with an arrow drawn between them (the font has no
@@ -84,12 +86,12 @@ def shownRoute (s : Step) : Option (String × String × Int × Int × Int) :=
       | _ => none
 
 /-- Every button, labelled or not: its label in capitals, left, bottom, width, height. -/
-partial def allButtons (items : List Value) (ox oy : Int := 0) :
-    List (String × Int × Int × Int × Int) :=
-  items.flatMap fun v => match v with
-    | .button x y w h l _ _ _ => [(l.toUpper, ox + x, oy + y, w, h)]
-    | .group x y _ _ kids => allButtons kids (ox + x) (oy + y)
-    | _ => []
+def allButtons (items : List Value) (ox oy : Int := 0) : List (String × Int × Int × Int × Int) :=
+  match items with
+  | [] => []
+  | .button x y w h l _ _ _ :: rest => ([(l.toUpper, ox + x, oy + y, w, h)]) ++ allButtons rest ox oy
+  | .group x y _ _ kids :: rest => (allButtons kids (ox + x) (oy + y)) ++ allButtons rest ox oy
+  | _ :: rest => allButtons rest ox oy
 
 /-- The little swap button next to the route: at most 24 by 24, on the route's line, close
 beside it, and labelled with an icon (no words) or just `SWAP`. Left, bottom, width, height. -/
@@ -208,11 +210,12 @@ def combinedByDay (tr : Trace) : Option (List Int) :=
   | _, _ => none
 
 /-- Every rectangle that isn't white, in screen coordinates: left, bottom, width, height. -/
-partial def paintedRects (items : List Value) (ox oy : Int := 0) : List (Int × Int × Int × Int) :=
-  items.flatMap fun v => match v with
-    | .rect x y w h c => if c == .white then [] else [(ox + x, oy + y, w, h)]
-    | .group x y _ _ kids => paintedRects kids (ox + x) (oy + y)
-    | _ => []
+def paintedRects (items : List Value) (ox oy : Int := 0) : List (Int × Int × Int × Int) :=
+  match items with
+  | [] => []
+  | .rect x y w h c :: rest => (if c == .white then [] else [(ox + x, oy + y, w, h)]) ++ paintedRects rest ox oy
+  | .group x y _ _ kids :: rest => (paintedRects kids (ox + x) (oy + y)) ++ paintedRects rest ox oy
+  | _ :: rest => paintedRects rest ox oy
 
 /-- The graph on screen, if there is one: for each of 30 equal days from its left edge to
 its right, the top of what is drawn there (nothing for a day with nothing drawn). A graph

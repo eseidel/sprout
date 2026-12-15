@@ -58,11 +58,16 @@ def listHit {α : Type} : List (Item α) → Pos → Option α
 end
 
 /-- The interpreter's value for an item, given how to show an action. -/
-partial def Item.toValue {α : Type} (act : α → Value) : Item α → Value
+def Item.toValue {α : Type} (act : α → Value) : Item α → Value
   | .rect x y w h c => .rect x y w h c
   | .text x y s c => .text x y s c
   | .button x y w h l f i a => .button x y w h l f i (act a)
-  | .group x y w h items => .group x y w h (items.map (Item.toValue act))
+  | .group x y w h items => .group x y w h (items.attach.map fun ⟨v, _⟩ => Item.toValue act v)
+
+/-- `at(xs, i)`. -/
+def atE {α : Type} (xs : List α) (i : Int) : Except String α :=
+  if h : 0 ≤ i ∧ i.toNat < xs.length then .ok xs[i.toNat]
+  else .error s!"at: index {i} is outside a list of {xs.length}"
 
 /-- One tap, in the messages style: the topmost button's action goes to `update`. -/
 def tapMsg {S α : Type} (view : S → Except String (List (Item α)))

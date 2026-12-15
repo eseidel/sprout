@@ -1,5 +1,6 @@
 import Sprout
 import apps.Promises
+import apps.Models
 
 /-!
 # Harness: the app server
@@ -10,7 +11,9 @@ way. Outside anything proved.
     serve APP_DIR                load every .sprout file in APP_DIR and run it
     serve --check APP_DIR [--limit N]  check the app's promises (apps/<app>/Promises.lean) on the trace to every reachable state
     serve --screens APP_DIR [--limit N]  every distinct screen, to out/screens.json
+    serve --replay APP_DIR STEP...  follow the steps (`x,y`, `r:k:i`) and evaluate each promise
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
+    serve --diff APP_DIR [RUNS] [STEPS]  run the translation and the interpreter side by side
 
 Requests: `reset`, `tap X Y` (a pixel, `y` up), `tick` (time passes at the stand-in
 servers), `reply K I` (answer pending request K
@@ -185,6 +188,34 @@ def main (args : List String) : IO UInt32 := do
         return 0
       | .error e => IO.eprintln e; return 1
     | .error e => IO.eprintln e; return 1
+  | "--replay" :: dir :: steps =>
+    match ← loadApp dir with
+    | .error e => IO.eprintln e; return 1
+    | .ok p =>
+      let some evs := steps.mapM Check.Event.parse | IO.eprintln "bad step"; return 2
+      match Check.replay p evs with
+      | .error e => IO.println s!"crash: {e}"; return 1
+      | .ok tr =>
+        let app := (System.FilePath.mk dir).fileName.getD ""
+        for q in Promises.forApp app do
+          IO.println s!"{if q.holds tr then "✓" else "✗"} {q.name}"
+        IO.println s!"after {tr.now.did.show}, the screen shows {tr.now.labels.filter (· != "")}"
+        return 0
+  | "--diff" :: dir :: rest =>
+    let runs := (rest.head? >>= String.toNat?).getD 1000
+    let steps := (rest[1]? >>= String.toNat?).getD 60
+    match ← loadApp dir with
+    | .error e => IO.eprintln e; return 1
+    | .ok p =>
+      let app := (System.FilePath.mk dir).fileName.getD ""
+      let some diff := Models.diff app | IO.eprintln s!"{app} has no translation"; return 1
+      let mut bad := 0
+      for i in [0:runs] do
+        if let some why := diff p (i * 7919 + 1) steps then
+          bad := bad + 1
+          if bad ≤ 3 then IO.println s!"run {i}: {why}"
+      IO.println s!"{runs} runs of {steps} steps: {bad} differed"
+      return (if bad == 0 then 0 else 1)
   | ["--emit", dir, ns] =>
     match ← loadApp dir with
     | .ok p => match Emit.program p ns with
