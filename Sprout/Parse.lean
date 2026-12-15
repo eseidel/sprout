@@ -341,7 +341,7 @@ def parseProgram : P Program := do
       expect ";"
       prog := { prog with screen := some (w, h) }
     | some (.ident "promise") =>
-      fail "promises aren't written in Sprout: they are Lean predicates over the app's trace, in Promises/<App>.lean (see Sprout/Trace.lean)"
+      fail "promises aren't written in Sprout: they are Lean predicates over the app's trace, in apps/<app>/Promises.lean (see Sprout/Trace.lean)"
     | some t => fail s!"expected uses, screen, struct, enum or fn, got {t.describe}"
   return prog
 

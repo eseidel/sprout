@@ -11,7 +11,7 @@ what it promises, and a promise written in their terms only restates the code.
 
 Promises are written in Lean, not in Sprout, so they have the whole logic: quantifiers,
 history ("before", "since", "at most once"), arithmetic. Each app's promises live in
-`Promises/<App>.lean`, listed in `Promises.lean`.
+`apps/<app>/Promises.lean`, listed in `apps/Promises.lean`.
 
 The app keeps a promise when it holds of every trace the app can produce. Every prefix of
 such a trace is one too, so a promise usually says something about the latest step given

@@ -4,14 +4,14 @@ import SwiftUI
 /// A window that runs a sprout app: it shows the app's screen, turns each click into a
 /// tap on the pixel under it, and reloads when the app's source changes.
 ///
-///     swift run --package-path Harness/Mac Harness [--app bank-messages] [--taps "X,Y X,Y"] [--repo PATH]
+///     swift run --package-path Harness/Mac Harness [--app bank] [--taps "X,Y X,Y"] [--repo PATH]
 @main
 struct HarnessApp: App {
   @StateObject private var model: Model
 
   init() {
     var repo: URL?
-    var app = "bank-messages"
+    var app = "bank"
     var taps: [Tap] = []
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {

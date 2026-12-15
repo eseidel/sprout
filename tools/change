@@ -9,7 +9,7 @@ cd "${0:A:h}/.."
 app=$1; text=$2
 [[ -n $app && -n $text ]] || { echo "usage: tools/change APP \"ENGLISH\"" >&2; exit 2; }
 mkdir -p apps/$app out
-pfile=Promises/$(python3 -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('-')))" $app).lean
+pfile=apps/$app/Promises.lean
 t0=$(date +%s)
 lake build serve >/dev/null
 t1=$(date +%s)

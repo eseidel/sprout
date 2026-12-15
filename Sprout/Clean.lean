@@ -11,7 +11,7 @@ structs become structures, enums become inductive types, and every function retu
 zero, running out of fuel in a recursive function). Properties are proved about the
 clean model.
 
-The translation is checked against the interpreter by testing (`bank-diff`).
+The translation should be checked against the interpreter by testing on random taps.
 -/
 
 namespace Sprout.Clean

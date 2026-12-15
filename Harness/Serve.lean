@@ -1,5 +1,5 @@
 import Sprout
-import Promises
+import apps.Promises
 
 /-!
 # Harness: the app server
@@ -8,7 +8,7 @@ Runs an app for the Mac harness (`Harness/Mac`), over stdin and stdout, one line
 way. Outside anything proved.
 
     serve APP_DIR                load every .sprout file in APP_DIR and run it
-    serve --check APP_DIR [--limit N]  check the app's promises (Promises/<App>.lean) on the trace to every reachable state
+    serve --check APP_DIR [--limit N]  check the app's promises (apps/<app>/Promises.lean) on the trace to every reachable state
     serve --screens APP_DIR [--limit N]  every distinct screen, to out/screens.json
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
 

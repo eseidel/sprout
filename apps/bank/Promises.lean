@@ -1,6 +1,6 @@
 import Sprout.Trace
 
-/-! # Bank (apps/bank): its promises
+/-! # Bank: its promises
 
 Each is about what anyone could observe: what the bank told the app, what the app asked
 the bank to do, and what it showed. See `Sprout.Trace`.
