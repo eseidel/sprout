@@ -36,12 +36,14 @@ fn side(x: Int, label: String, st: State, a: Account) -> List {
 }
 
 fn choosing(st: State) -> List {
-  let items = outlined(3, 102, 90, 12, "SWAP", Msg.Swap) ++ outlined(3, 3, 90, 13, "CANCEL", Msg.Finish);
+  // Named for what it changes: which account the money comes from.
+  let items = outlined(3, 102, 90, 12, "FROM " ++ account_name(other(st.from)) ++ " INSTEAD", Msg.Swap)
+    ++ outlined(3, 3, 90, 13, "CANCEL", Msg.Finish);
   if most_movable(st) == 0 {
     return items ++ [centered(84, account_name(st.from) ++ " HAS NO MONEY", Color.Red)];
   }
   items = items ++ [
-    centered(92, "AMOUNT", Color.Black),
+    centered(92, "CHOOSE AN AMOUNT", Color.Black),
     centered(83, dollars(st.amount), Color.Black),
     button(3, 63, 28, 13, "+1", Color.Blue, Color.White, Msg.Add1),
     button(34, 63, 28, 13, "+10", Color.Blue, Color.White, Msg.Add10),
@@ -53,5 +55,5 @@ fn choosing(st: State) -> List {
     return items ++ [button(3, 21, 90, 13, "MOVE " ++ dollars(st.amount),
       Color.Green, Color.Black, Msg.Send)];
   }
-  return items ++ [centered(25, "CHOOSE AN AMOUNT", Color.Black)];
+  return items;
 }
