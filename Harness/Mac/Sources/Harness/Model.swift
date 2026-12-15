@@ -40,6 +40,25 @@ struct Frame {
   }
 }
 
+/// One promise and what checking it found (from `serve --check`).
+struct PromiseResult: Decodable, Identifiable {
+  let text: String
+  let fn: String
+  /// "broken", "holds" (in every state explored) or "proved" (every reachable state explored).
+  let status: String
+  let taps: String?
+  let why: String?
+  let states: Int?
+  var id: String { fn }
+
+  var tapList: [Tap] {
+    (taps ?? "").split(separator: " ").compactMap { pair in
+      let xy = pair.split(separator: ",").compactMap { Int($0) }
+      return xy.count == 2 ? Tap(x: xy[0], y: xy[1]) : nil
+    }
+  }
+}
+
 struct Tap: Hashable, Codable {
   let x: Int
   let y: Int
@@ -60,6 +79,9 @@ final class Model: ObservableObject {
   @Published var busy = false
   @Published var apps: [String] = []
   @Published var app: String
+  @Published var promises: [PromiseResult] = []
+  /// What the promise checker or agent is doing, if anything.
+  @Published var promiseStatus = ""
 
   let repo: URL
   private var server: Server?
@@ -132,6 +154,7 @@ final class Model: ObservableObject {
         server = srv
         show(reply)
         if status.hasPrefix("Building") { status = "Running \(app), \(taps.count) taps replayed" }
+        checkPromises()
       } catch {
         status = "Error: \(error)"
       }
@@ -197,10 +220,97 @@ final class Model: ObservableObject {
     }
   }
 
+  /// Check every promise against every reachable state, in the background.
+  func checkPromises() {
+    let repo = self.repo, binary = self.binary, app = self.app
+    promiseStatus = "Checking promises…"
+    let started = Date()
+    Task {
+      let (code, out) = (try? await background { run([binary.path, "--check", "apps/\(app)"], cwd: repo) })
+        ?? (-1, "check did not run")
+      guard app == self.app else { return }
+      let file = repo.appendingPathComponent("out/promises.json")
+      if code == 0, let data = try? Data(contentsOf: file),
+        let results = try? JSONDecoder().decode([PromiseResult].self, from: data)
+      {
+        promises = results
+        let secs = String(format: "%.1f", Date().timeIntervalSince(started))
+        promiseStatus = "Checked in \(secs) s"
+      } else {
+        promiseStatus = "Check failed: \(out.prefix(300))"
+      }
+    }
+  }
+
+  /// The slow step: build the app's Lean proofs and mark the promises they prove.
+  func prove() {
+    let repo = self.repo, app = self.app
+    promiseStatus = "Proving…"
+    let started = Date()
+    Task {
+      let (code, out) = (try? await background {
+        run([repo.appendingPathComponent("tools/prove").path, app], cwd: repo)
+      }) ?? (-1, "prover did not run")
+      let secs = String(format: "%.0f", Date().timeIntervalSince(started))
+      let file = repo.appendingPathComponent("out/promises.json")
+      if code == 0, let data = try? Data(contentsOf: file),
+        let results = try? JSONDecoder().decode([PromiseResult].self, from: data)
+      {
+        promises = results
+        let n = results.filter { $0.status == "proved" }.count
+        promiseStatus = "Proved \(n) of \(results.count) in \(secs) s"
+      } else {
+        promiseStatus = "Not proved: \(out.prefix(400))"
+      }
+    }
+  }
+
+  /// Hand an English promise to an agent, which writes it into promises.sprout.
+  func ask(_ text: String) {
+    let repo = self.repo, app = self.app
+    promiseStatus = "Agent is writing the promise…"
+    let started = Date()
+    Task {
+      let (code, out) = (try? await background {
+        run([repo.appendingPathComponent("tools/promise").path, app, text], cwd: repo)
+      }) ?? (-1, "agent did not run")
+      let secs = String(format: "%.0f", Date().timeIntervalSince(started))
+      let said = out.split(separator: "\n").first { !$0.hasPrefix("Warning") }.map(String.init) ?? ""
+      promiseStatus = code == 0 ? "Agent (\(secs) s): \(said)" : "Agent failed: \(out.prefix(300))"
+      checkPromises()
+    }
+  }
+
+  /// Replay a counterexample from launch, one tap at a time, so you can watch it break.
+  func replay(_ p: PromiseResult) {
+    guard let srv = server, !busy else { return }
+    let steps = p.tapList
+    busy = true
+    taps = []
+    status = "Replaying \(steps.count) taps"
+    Task {
+      defer { busy = false }
+      do {
+        show(try await background { try srv.request("reset") })
+        for t in steps {
+          let reply = try await background { try srv.request("tap \(t.x) \(t.y)") }
+          taps.append(t)
+          show(reply)
+          try await Task.sleep(nanoseconds: steps.count > 40 ? 30_000_000 : 150_000_000)
+        }
+        saveSession()
+        status = "Broke after \(steps.count) taps: \(p.text)"
+      } catch {
+        status = "Error: \(error)"
+      }
+    }
+  }
+
   func switchApp(_ name: String) {
     guard name != app else { return }
     app = name
     taps = []
+    promises = []
     saveSession()
     reload()
   }

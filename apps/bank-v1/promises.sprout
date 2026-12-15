@@ -1,0 +1,4 @@
+promise "You can never spend more money than you have."
+fn never_overspend(st: State) -> Bool {
+  return st.balance >= 0;
+}

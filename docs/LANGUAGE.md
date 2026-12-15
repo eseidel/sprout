@@ -76,3 +76,15 @@ Colors: `Color.Black`, `Blue`, `Green`, `Cyan`, `Red`, `Magenta`, `Yellow`, `Whi
     `fn update(st: State, m: Msg) -> State`, which returns the new state.
 
 A tap goes to the topmost button under it; a tap on no button does nothing.
+
+## Promises
+
+A promise is a statement about every state the app can reach, in English and as a
+function from the state to `Bool`:
+
+    promise "The balance never goes negative."
+    fn balance_never_negative(st: State) -> Bool {
+      return st.balance >= 0;
+    }
+
+Promises usually live in the app's `promises.sprout`.

@@ -1,0 +1,36 @@
+#!/bin/zsh
+# The slow step: re-emit the app's model, build its proofs, and mark each promise that
+# has a theorem `promise_<fn>` relying on no extra axioms as proved in out/promises.json.
+#
+#     tools/prove APP
+set -e
+cd "${0:A:h}/.."
+app=$1
+[[ -f apps/$app/proofs ]] || { echo "apps/$app has no proofs yet"; exit 1; }
+ns=$(cat apps/$app/proofs)
+dir=${ns//.//}
+lake build serve >/dev/null
+.lake/build/bin/serve --check apps/$app >/dev/null
+.lake/build/bin/serve --emit apps/$app $ns > $dir/Model.lean
+if ! out=$(lake build Proofs 2>&1); then
+  echo "$out" | grep -E "^error" -A6 | head -30
+  exit 1
+fi
+probe=$(mktemp -d)/Probe.lean
+{
+  echo "import Proofs"
+  python3 -c "import json; [print(f'#print axioms $ns.promise_{p[\"fn\"]}') for p in json.load(open('out/promises.json')) ]"
+} > $probe
+lake env lean $probe 2>&1 | python3 -c "
+import json, re, sys
+ok = set()
+for line in sys.stdin:
+    m = re.match(r\"'$ns\.promise_(\w+)' depends on axioms: \[(.*)\]\", line)
+    if m and set(a.strip() for a in m.group(2).split(',')) <= {'propext', 'Classical.choice', 'Quot.sound'}:
+        ok.add(m.group(1))
+ps = json.load(open('out/promises.json'))
+for p in ps:
+    if p['fn'] in ok: p['status'] = 'proved'
+    print(('✓ ' if p['fn'] in ok else '  ') + p['text'])
+json.dump(ps, open('out/promises.json', 'w'))
+"

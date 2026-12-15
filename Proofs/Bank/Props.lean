@@ -87,4 +87,33 @@ theorem bank_safe (ps : List Pos) :
   simp only [h0, bind, Except.bind]
   exact taps_inv st0 i0 ps
 
+/-! ## The app's promises (from promises.sprout), for every sequence of taps
+
+Each theorem is named `promise_<fn>` after the promise it proves; the checker matches
+them by name. -/
+
+/-- A promise holds after every sequence of taps from launch. -/
+def Always (f : State → Except String Bool) : Prop :=
+  ∀ ps : List Pos, ∃ st, (do tapsMsg view update (← init) ps) = .ok st ∧ f st = .ok true
+
+theorem always_of_inv (f : State → Except String Bool) (h : ∀ st, Inv st → f st = .ok true) :
+    Always f := fun ps => by
+  obtain ⟨st, h1, h2⟩ := bank_safe ps
+  exact ⟨st, h1, h st h2⟩
+
+theorem promise_never_crashes (ps : List Pos) :
+    ∃ st, (do tapsMsg view update (← init) ps) = .ok st :=
+  let ⟨st, h, _⟩ := bank_safe ps; ⟨st, h⟩
+
+theorem promise_balance_never_negative : Always balance_never_negative :=
+  always_of_inv _ fun st ⟨h1, _⟩ => by simp [balance_never_negative, h1, pure, Except.pure]
+
+theorem promise_undo_never_overpays : Always undo_never_overpays :=
+  always_of_inv _ fun st ⟨h1, h2, h3, _⟩ => by
+    simp (disch := omega) [undo_never_overpays, chk_ok, h3, bind, Except.bind, pure, Except.pure]
+
+theorem promise_amount_in_range : Always amount_in_range :=
+  always_of_inv _ fun st ⟨_, _, _, h4, h5, _⟩ => by
+    simp [amount_in_range, h4, h5, pure, Except.pure]
+
 end Proofs.Bank

@@ -7,6 +7,7 @@ Runs an app for the Mac harness (`Harness/Mac`), over stdin and stdout, one line
 way. Outside anything proved.
 
     serve APP_DIR                load every .sprout file in APP_DIR and run it
+    serve --check APP_DIR        check the app's promises against every reachable state
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
 
 Requests: `reset`, `tap X Y` (a pixel, `y` up), `frame`, `state`, `items` (the
@@ -96,6 +97,27 @@ partial def failLoop (msg : String) : IO Unit := do
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | ["--check", dir] =>
+    match ← loadApp dir with
+    | .ok p =>
+      let r := Check.check p
+      let scope := if r.complete then s!"all {r.states} reachable states" else s!"{r.states} states, not all"
+      IO.println s!"explored {scope}"
+      let mut json : Array String := #[]
+      for (text, name, o) in r.results do
+        match o with
+        | .broken taps why =>
+          let ts := " ".intercalate (taps.map fun (x, y) => s!"{x},{y}")
+          IO.println s!"✗ {text}\n    broken after {taps.length} taps: {(why.take 160).toString}\n    replay: --taps \"{ts}\""
+          json := json.push s!"\{\"text\":{text.quote},\"fn\":{name.quote},\"status\":\"broken\",\"taps\":{ts.quote},\"why\":{(why.take 300).toString.quote}}"
+        | .holds =>
+          let status := if r.complete then "proved" else "holds"
+          IO.println s!"{if r.complete then "✓" else "◐"} {text}"
+          json := json.push s!"\{\"text\":{text.quote},\"fn\":{name.quote},\"status\":\"{status}\",\"states\":{r.states}}"
+      IO.FS.createDirAll "out"
+      IO.FS.writeFile "out/promises.json" ("[" ++ ",".intercalate json.toList ++ "]\n")
+      return 0
+    | .error e => IO.eprintln e; return 1
   | ["--emit", dir, ns] =>
     match ← loadApp dir with
     | .ok p => match Emit.program p ns with

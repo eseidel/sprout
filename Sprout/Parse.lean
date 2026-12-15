@@ -117,7 +117,7 @@ def ident : P String := do
   | .ident s => return s
   | t => fail s!"expected a name, got {t.describe}"
 
-def keywords : List String := ["fn", "let", "if", "else", "return", "struct", "enum", "inout",
+def keywords : List String := ["promise", "fn", "let", "if", "else", "return", "struct", "enum", "inout",
   "true", "false"]
 
 def isUpper (s : String) : Bool := s.front.isUpper
@@ -287,6 +287,15 @@ def parseParam : P Param := do
   expect ":"
   return ⟨name, inout, ← parseTy⟩
 
+def parseFn : P Fn := do
+  advance
+  let name ← ident
+  expect "("
+  let params ← commaList ")" parseParam
+  let ret ← do if ← accept "->" then parseTy else pure Ty.unit
+  let body ← parseBlock
+  return ⟨name, params, ret, body⟩
+
 def parseProgram : P Program := do
   let mut prog : Program := {}
   repeat
@@ -308,14 +317,18 @@ def parseProgram : P Program := do
       let cases ← commaList "}" ident
       prog := { prog with enums := prog.enums ++ [⟨name, cases⟩] }
     | some (.ident "fn") =>
+      prog := { prog with fns := prog.fns ++ [← parseFn] }
+    | some (.ident "promise") =>
       advance
-      let name ← ident
-      expect "("
-      let params ← commaList ")" parseParam
-      let ret ← do if ← accept "->" then parseTy else pure Ty.unit
-      let body ← parseBlock
-      prog := { prog with fns := prog.fns ++ [⟨name, params, ret, body⟩] }
-    | some t => fail s!"expected struct, enum or fn, got {t.describe}"
+      let text ← match ← next with
+        | .str s => pure s
+        | t => fail s!"a promise starts with its English text in quotes, got {t.describe}"
+      unless (← peek) == some (.ident "fn") do fail "expected fn after the promise's text"
+      let f ← parseFn
+      unless f.params.length == 1 && f.ret == .bool do
+        fail s!"promise {f.name} must take the state and return Bool"
+      prog := { prog with fns := prog.fns ++ [f], promises := prog.promises ++ [(text, f.name)] }
+    | some t => fail s!"expected struct, enum, fn or promise, got {t.describe}"
   return prog
 
 def parse (src : String) : Except String Program := do

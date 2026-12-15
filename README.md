@@ -34,6 +34,22 @@ The same Bank app, two ways for a button to change state:
 - **handlers** (`apps/bank-handlers`): a button carries a function,
   `fn on_pay(inout st: State)`, which changes the state it is handed and nothing else.
 
+## Promises
+
+An app's `promises.sprout` lists what should always be true, in English and as code.
+
+- `serve --check APP_DIR` explores the app's reachable states breadth first, tapping every
+  button, and reports each promise as broken (with the shortest taps that break it) or
+  holding in every state explored. It takes seconds.
+- `tools/promise APP "ENGLISH"` has an agent (Claude Code) write an English promise into
+  `promises.sprout`, then checks it.
+- `tools/prove APP` is the slow step: it builds the app's Lean proofs and marks each
+  promise with a theorem `promise_<fn>` as proved for every sequence of taps.
+
+The window shows the promises. Type one in English to check it, press **Show me** to watch a
+broken one break, and press **Prove** to run the proofs. `apps/bank-v1` is the first Bank,
+which breaks its promise after 100 taps.
+
 ## Proofs
 
 `serve --emit APP_DIR NS` translates an app into plain Lean functions (`Sprout/Emit.lean`).

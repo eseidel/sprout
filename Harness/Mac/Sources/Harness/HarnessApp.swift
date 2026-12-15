@@ -69,12 +69,13 @@ func findRepo() -> URL {
 struct ContentView: View {
   @ObservedObject var model: Model
   @State private var hover: Tap?
+  @State private var newPromise = ""
   let scale: CGFloat = 6
 
   var body: some View {
     HStack(alignment: .top, spacing: 16) {
       screen
-      sidebar.frame(width: 280)
+      sidebar.frame(width: 360)
     }
     .padding(16)
   }
@@ -113,6 +114,45 @@ struct ContentView: View {
     return Tap(x: x, y: f.height - 1 - row)
   }
 
+  var promisesView: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text("Promises").font(.subheadline)
+        Spacer()
+        Button("Prove") { model.prove() }.controlSize(.small)
+      }
+      ForEach(model.promises) { p in
+        HStack(alignment: .top, spacing: 6) {
+          Text(p.status == "broken" ? "✗" : p.status == "proved" ? "✓" : "◐")
+            .foregroundStyle(p.status == "broken" ? .red : p.status == "proved" ? .green : .orange)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(p.text).font(.callout)
+            if p.status == "broken" {
+              Button("Show me (\(p.tapList.count) taps)") { model.replay(p) }
+                .controlSize(.small).disabled(model.busy)
+            } else if let n = p.states {
+              Text(p.status == "proved" ? "Proved for every sequence of taps"
+                : "Holds in \(n) states explored; not proved")
+                .font(.caption).foregroundStyle(.secondary)
+            }
+          }
+        }
+      }
+      HStack {
+        TextField("Promise, in English", text: $newPromise).onSubmit(ask)
+        Button("Check", action: ask).disabled(newPromise.isEmpty)
+      }
+      Text(model.promiseStatus).font(.caption).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  func ask() {
+    guard !newPromise.isEmpty else { return }
+    model.ask(newPromise)
+    newPromise = ""
+  }
+
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 10) {
       if model.apps.count > 1 {
@@ -140,7 +180,9 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .frame(maxHeight: 140)
+      .frame(maxHeight: 90)
+      Divider()
+      promisesView
       if !model.problem.isEmpty {
         Divider()
         Text("Problem").font(.subheadline).foregroundStyle(.red)

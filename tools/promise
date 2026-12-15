@@ -1,0 +1,31 @@
+#!/bin/zsh
+# Turn an English promise into a checked one: an agent writes it into the app's
+# promises.sprout, then every reachable state is checked against it.
+#
+#     tools/promise APP "The balance never goes negative."
+set -e
+cd "${0:A:h}/.."
+app=$1; text=$2
+[[ -n $app && -n $text ]] || { echo "usage: tools/promise APP \"ENGLISH\"" >&2; exit 2; }
+lake build serve >/dev/null
+claude -p --model sonnet --allowedTools "Read" "Edit" "Write" "Bash(.lake/build/bin/serve --check *)" -- "
+You are adding one promise to the sprout app in apps/$app. The promise, in the user's words:
+
+    $text
+
+Read docs/LANGUAGE.md and the app's .sprout files. Then append to apps/$app/promises.sprout
+(create it if missing) one declaration of this form:
+
+    promise \"<the user's words, exactly>\"
+    fn <snake_case_name>(st: State) -> Bool {
+      return <a condition on the state that says exactly what the user meant>;
+    }
+
+A promise is checked against every state the app can reach. Say only what the user said:
+don't strengthen or weaken it. If it can't be stated as a condition on the state, write
+nothing and explain why in one sentence.
+
+Then run: .lake/build/bin/serve --check apps/$app
+If it reports a parse or type error in your promise, fix it and run again. Finish with one
+line saying, in plain words, what your condition checks." < /dev/null
+.lake/build/bin/serve --check apps/$app
