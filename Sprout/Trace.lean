@@ -13,6 +13,10 @@ Promises are written in Lean, not in Sprout, so they have the whole logic: quant
 history ("before", "since", "at most once"), arithmetic. Each app's promises live in
 `apps/<app>/Promises.lean`, listed in `apps/Promises.lean`.
 
+Promises are a ratchet: intent only accumulates. Once a request becomes a promise, every
+later change is checked against it ("all buttons are rounded" covers buttons added
+later), and no change may weaken or remove one without the user asking for exactly that.
+
 The app keeps a promise when it holds of every trace the app can produce. Every prefix of
 such a trace is one too, so a promise usually says something about the latest step given
 everything before it.
@@ -59,6 +63,8 @@ structure Promise where
   text : String
   /-- Its name: a proof of it is the theorem `promise_<name>`. -/
   name : String
+  /-- The user's words that it came from, verbatim. -/
+  asked : String := ""
   holds : Trace → Bool
 
 /-! ## Values -/

@@ -177,6 +177,7 @@ partial def buttonBoxes (items : List Value) (ox oy : Int := 0) :
 def buttonsAreRounded : Promise where
   text := "Every button has rounded corners."
   name := "buttons_are_rounded"
+  asked := "I really wish that the buttons had rounded corners."
   holds tr :=
     let screen := tr.now.screen
     (buttonBoxes screen).all fun (x, y, w, h, fill) =>
