@@ -1,11 +1,16 @@
 // Bank: balances, transactions and a graph for two accounts, and moving money between
 // them. This file is the state and what changes it; home.sprout and move.sprout draw it.
+//
+// Each account has at most one history request under way: first its History, then, after
+// each good reply, a Watch that the bank answers when the account next changes.
 
 screen 96 160;
 uses bank;
 
 enum Page { Home, Move }
 enum Status { Loading, Ready, Failed, Bad }
+// Whether the bank will tell us when an account next changes.
+enum Feed { Live, Stopped }
 // Where the current transfer is. At most one is under way at a time.
 enum Stage { Choosing, Sending, Done, Refused }
 
@@ -18,8 +23,13 @@ enum Msg {
 // One line of an account's history. `moved` marks transfers made in this app.
 struct Entry { day: Int, amount: Int, moved: Bool }
 
-// `entries` is sorted by day, oldest first; `repeats` is how many were dropped.
-struct Ledger { status: Status, entries: List, repeats: Int }
+// A transfer made in this app: its change to this account, and how many entries the
+// bank's history had before it.
+struct Moved { amount: Int, after: Int }
+
+// `entries` is sorted by day, oldest first. `seen` is how many entries the bank's latest
+// history had. `moves` is every transfer made in this app, oldest first.
+struct Ledger { status: Status, feed: Feed, entries: List, seen: Int, moves: List }
 
 struct State {
   page: Page,
@@ -46,7 +56,11 @@ fn init(inout ctx: Ctx) -> State {
 }
 
 fn history_of(a: Account) -> BankRequest {
-  return BankRequest { kind: Kind.History, account: a, to: a, amount: 0 };
+  return BankRequest { kind: Kind.History, account: a, to: a, amount: 0, since: 0 };
+}
+
+fn watch(a: Account, since: Int) -> BankRequest {
+  return BankRequest { kind: Kind.Watch, account: a, to: a, amount: 0, since: since };
 }
 
 fn update(st: State, m: Msg, inout ctx: Ctx) -> State {
@@ -58,9 +72,12 @@ fn update(st: State, m: Msg, inout ctx: Ctx) -> State {
   } else if m == Msg.Retry {
     for a in [Account.Checking, Account.Savings] {
       if broken(ledger(st, a)) {
-        set_ledger(&next, a, no_ledger(Status.Loading));
+        set_ledger(&next, a, blank(ledger(st, a), Status.Loading));
         ask(&ctx.bank, history_of(a));
       }
+    }
+    if st.stage != Stage.Sending {
+      resume(&next, &ctx);
     }
   } else if m == Msg.OpenMove {
     next.page = Page.Move;
@@ -95,7 +112,8 @@ fn update(st: State, m: Msg, inout ctx: Ctx) -> State {
     if can_send(st) {
       next.stage = Stage.Sending;
       ask(&ctx.bank, BankRequest {
-        kind: Kind.Transfer, account: st.from, to: other(st.from), amount: st.amount });
+        kind: Kind.Transfer, account: st.from, to: other(st.from), amount: st.amount,
+        since: 0 });
     }
   }
   return next;
@@ -103,20 +121,49 @@ fn update(st: State, m: Msg, inout ctx: Ctx) -> State {
 
 fn on_bank(st: State, req: BankRequest, reply: BankReply, inout ctx: Ctx) -> State {
   let next = st;
-  if req.kind == Kind.History {
-    set_ledger(&next, req.account, read_history(reply));
+  if req.kind != Kind.Transfer {
+    let old = ledger(st, req.account);
+    // Balances hold still while a transfer is under way: this history may or may not
+    // include it. Skip it, and ask again when the transfer is settled. A failure keeps
+    // the balance we have. It isn't retried by itself, or a bank that always fails would
+    // be asked without end.
+    if old.status == Status.Ready && (st.stage == Stage.Sending || !reply.ok) {
+      old.feed = Feed.Stopped;
+      set_ledger(&next, req.account, old);
+      return next;
+    }
+    let l = read_history(old, reply);
+    set_ledger(&next, req.account, l);
+    if l.status == Status.Ready {
+      ask(&ctx.bank, watch(req.account, l.seen));
+    }
     return next;
   }
   if !reply.ok {
     next.stage = Stage.Refused;
+    resume(&next, &ctx);
     return next;
   }
+  // Show the move at once; the bank's next history replaces these entries with its own.
   // The server doesn't say what day it is: use the latest day it has told us about.
   let day = latest_day(st);
   record_move(&next, req.account, day, 0 - req.amount);
   record_move(&next, req.to, day, req.amount);
   next.stage = Stage.Done;
+  resume(&next, &ctx);
   return next;
+}
+
+// Ask afresh for each loaded account whose updates stopped.
+fn resume(inout st: State, inout ctx: Ctx) {
+  for a in [Account.Checking, Account.Savings] {
+    let l = ledger(st, a);
+    if stopped(l) {
+      l.feed = Feed.Live;
+      set_ledger(&st, a, l);
+      ask(&ctx.bank, history_of(a));
+    }
+  }
 }
 
 // Accounts
@@ -144,7 +191,24 @@ fn set_ledger(inout st: State, a: Account, l: Ledger) {
 }
 
 fn no_ledger(s: Status) -> Ledger {
-  return Ledger { status: s, entries: [], repeats: 0 };
+  return Ledger { status: s, feed: Feed.Live, entries: [], seen: 0, moves: [] };
+}
+
+// `l` without its history.
+fn blank(l: Ledger, s: Status) -> Ledger {
+  let out = no_ledger(s);
+  out.moves = l.moves;
+  return out;
+}
+
+// There is a balance, but the bank won't tell us when it changes.
+fn stopped(l: Ledger) -> Bool {
+  return l.status == Status.Ready && l.feed == Feed.Stopped;
+}
+
+// While a transfer is under way, updates are only paused.
+fn out_of_date(st: State) -> Bool {
+  return st.stage != Stage.Sending && (stopped(st.checking) || stopped(st.savings));
 }
 
 // The history was asked for and can't be used.
@@ -205,6 +269,7 @@ fn add_amount(inout st: State, n: Int) {
 fn record_move(inout st: State, a: Account, day: Int, amount: Int) {
   let l = ledger(st, a);
   l.entries = l.entries ++ [Entry { day: day, amount: amount, moved: true }];
+  l.moves = l.moves ++ [Moved { amount: amount, after: l.seen }];
   set_ledger(&st, a, l);
 }
 
@@ -219,40 +284,47 @@ fn believable(n: Int) -> Bool {
   return n >= 0 - biggest() && n <= biggest();
 }
 
-// Sorted by day, with repeats dropped. If any entry can't be right, then no balance
-// worked out from the history can be either, so the whole history is bad.
-fn read_history(reply: BankReply) -> Ledger {
+// The bank's latest history in place of `old`, sorted by day. Entries that look the same
+// all count: two equal purchases in a day are two purchases. If any entry can't be right,
+// then no balance worked out from the history can be either, so the whole history is bad.
+fn read_history(old: Ledger, reply: BankReply) -> Ledger {
   if !reply.ok {
-    return no_ledger(Status.Failed);
+    return blank(old, Status.Failed);
   }
-  let l = no_ledger(Status.Ready);
+  let l = blank(old, Status.Ready);
+  let unmatched = old.moves;
   for t in reply.txns {
     if !believable(t.amount) || t.day < 1 || t.day > 30 {
-      return no_ledger(Status.Bad);
+      return blank(old, Status.Bad);
     }
-    if has_entry(l.entries, t) {
-      l.repeats = l.repeats + 1;
-    } else {
-      l.entries = insert(l.entries, Entry { day: t.day, amount: t.amount, moved: false });
-    }
+    let rest = without_move(unmatched, t.amount, l.seen);
+    let moved = len(rest) < len(unmatched);
+    unmatched = rest;
+    l.entries = insert(l.entries, Entry { day: t.day, amount: t.amount, moved: moved });
+    l.seen = l.seen + 1;
   }
   let total = 0;
   for e in l.entries {
     total = total + e.amount;
     if !believable(total) {
-      return no_ledger(Status.Bad);
+      return blank(old, Status.Bad);
     }
   }
   return l;
 }
 
-fn has_entry(entries: List, t: Txn) -> Bool {
-  for e in entries {
-    if e.day == t.day && e.amount == t.amount {
-      return true;
+// `moves` without the first that could be the bank's entry number `index`, of `amount`.
+fn without_move(moves: List, amount: Int, index: Int) -> List {
+  let rest = [];
+  let found = false;
+  for m in moves {
+    if !found && m.amount == amount && index >= m.after {
+      found = true;
+    } else {
+      rest = rest ++ [m];
     }
   }
-  return false;
+  return rest;
 }
 
 // `entries` with `new` after everything on or before its day.

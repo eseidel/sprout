@@ -1,10 +1,15 @@
-// The bank's server: what an app may ask it, and every reply it may send.
+// The bank's server: what an app may ask it, the rule every reply follows, and example
+// replies (good and bad) that apps are checked against.
 
 enum Account { Checking, Savings }
-enum Kind { History, Transfer }
+enum Kind { History, Transfer, Watch }
 
-// History of `account`, or a transfer of `amount` dollars from `account` to `to`.
-struct BankRequest { kind: Kind, account: Account, to: Account, amount: Int }
+// History: the history of `account`.
+// Transfer: move `amount` dollars from `account` to `to`.
+// Watch: the history of `account` once it holds more than `since` entries. The server
+//   holds the request until then, so an app watches by asking again after each reply.
+// Fields a request doesn't use can be anything.
+struct BankRequest { kind: Kind, account: Account, to: Account, amount: Int, since: Int }
 
 // A day of the month (1 to 30) and a change in dollars: deposits are positive.
 struct Txn { day: Int, amount: Int }
@@ -15,8 +20,19 @@ fn txn(day: Int, amount: Int) -> Txn {
   return Txn { day: day, amount: amount };
 }
 
-// Every reply the server may send to `req`. Histories can fail, be empty, repeat an
-// entry, arrive out of order, skip days, or hold one enormous amount.
+// The rule: a failed reply, or the reply to a transfer, carries no history. A history
+// can hold anything: repeats, any order, impossible days, huge amounts. A transfer can
+// fail for any reason, including not enough money.
+fn bank_allows(req: BankRequest, reply: BankReply) -> Bool {
+  if !reply.ok || req.kind == Kind.Transfer {
+    return len(reply.txns) == 0;
+  }
+  return true;
+}
+
+// Example replies to `req` that apps are checked against: histories that fail, are
+// empty, repeat an entry, arrive out of order, skip days, overdraw, or hold one
+// enormous amount.
 fn bank_replies(req: BankRequest) -> List {
   let failed = BankReply { ok: false, txns: [] };
   if req.kind == Kind.Transfer {
@@ -29,6 +45,7 @@ fn bank_replies(req: BankRequest) -> List {
     BankReply { ok: true, txns: [txn(1, 1000), txn(3, -40), txn(3, -40)] },
     BankReply { ok: true, txns: [txn(8, -25), txn(1, 1000), txn(3, -40)] },
     BankReply { ok: true, txns: [txn(1, 1000), txn(29, -999)] },
+    BankReply { ok: true, txns: [txn(1, 100), txn(4, -60), txn(6, -75)] },
     BankReply { ok: true, txns: [txn(1, 2000000000), txn(2, 2000000000)] },
   ];
 }

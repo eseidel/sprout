@@ -1,14 +1,71 @@
-// A stand-in bank server for trying apps: it always answers with a plausible reply.
+// A stand-in bank server for trying apps. It keeps both accounts' histories, and as time
+// passes, purchases and paychecks land in checking. Not proved: its replies are checked
+// against the contract instead.
 
-fn bank_serve(req: BankRequest) -> BankReply {
+struct BankServer { day: Int, checking: List, savings: List }
+struct BankStep { server: BankServer, answered: Bool, reply: BankReply }
+
+fn bank_start() -> BankServer {
+  return BankServer {
+    day: 12,
+    checking: [txn(1, 1000), txn(2, -12), txn(3, -40), txn(5, -8), txn(8, -25),
+      txn(10, -60), txn(12, -15)],
+    savings: [txn(1, 5000)],
+  };
+}
+
+fn history(srv: BankServer, a: Account) -> List {
+  if a == Account.Savings {
+    return srv.savings;
+  }
+  return srv.checking;
+}
+
+fn total(txns: List) -> Int {
+  let sum = 0;
+  for t in txns {
+    sum = sum + t.amount;
+  }
+  return sum;
+}
+
+fn answer(srv: BankServer, reply: BankReply) -> BankStep {
+  return BankStep { server: srv, answered: true, reply: reply };
+}
+
+fn bank_handle(srv: BankServer, req: BankRequest) -> BankStep {
+  let failed = BankReply { ok: false, txns: [] };
   if req.kind == Kind.Transfer {
-    return BankReply { ok: true, txns: [] };
+    if req.amount <= 0 || req.account == req.to || req.amount > total(history(srv, req.account)) {
+      return answer(srv, failed);
+    }
+    let next = srv;
+    let out = [txn(srv.day, 0 - req.amount)];
+    let into = [txn(srv.day, req.amount)];
+    if req.account == Account.Checking {
+      next.checking = srv.checking ++ out;
+      next.savings = srv.savings ++ into;
+    } else {
+      next.savings = srv.savings ++ out;
+      next.checking = srv.checking ++ into;
+    }
+    return answer(next, BankReply { ok: true, txns: [] });
   }
-  if req.account == Account.Savings {
-    return BankReply { ok: true, txns: [txn(1, 5000), txn(15, 12)] };
+  let txns = history(srv, req.account);
+  if req.kind == Kind.Watch && len(txns) <= req.since {
+    return BankStep { server: srv, answered: false, reply: failed };
   }
-  return BankReply { ok: true, txns: [
-    txn(1, 1000), txn(2, -12), txn(3, -40), txn(5, -8), txn(8, -25), txn(10, -60),
-    txn(12, -15), txn(15, 600), txn(18, -230), txn(21, -45), txn(24, -9), txn(28, -120),
-  ] };
+  return answer(srv, BankReply { ok: true, txns: txns });
+}
+
+// A day passes: a paycheck every seventh day, otherwise a purchase.
+fn bank_tick(srv: BankServer) -> BankServer {
+  let next = srv;
+  next.day = min(srv.day + 1, 30);
+  let amount = 0 - (next.day * 37 % 60 + 3);
+  if next.day % 7 == 0 {
+    amount = 400;
+  }
+  next.checking = srv.checking ++ [txn(next.day, amount)];
+  return next;
 }

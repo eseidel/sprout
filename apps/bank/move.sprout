@@ -23,12 +23,16 @@ fn move_page(st: State) -> List {
 
 // What was moved, from where to where, and what each account holds now.
 fn confirmation(st: State) -> List {
+  let title = "BALANCES NOW";
+  if out_of_date(st) {
+    title = "LAST KNOWN BALANCES";
+  }
   return [
     centered(152, "MOVE MONEY", Color.Black),
     centered(132, "MOVED " ++ dollars(st.amount), Color.Black),
     centered(123, "FROM " ++ account_name(st.from), Color.Black),
     centered(114, "TO " ++ account_name(other(st.from)), Color.Black),
-    centered(92, "BALANCES NOW", Color.Black),
+    centered(92, title, Color.Black),
     button(3, 3, 90, 13, "DONE", Color.Blue, Color.White, Msg.Finish),
   ] ++ holds(81, st, Account.Checking)
     ++ holds(72, st, Account.Savings);
@@ -77,9 +81,25 @@ fn swap_button(x: Int, y: Int) -> List {
     ++ left_arrow(x + 3, y + 5, 9, Color.White);
 }
 
+// The bank can change the balances while this page is up, or stop sending them.
 fn choosing(st: State) -> List {
-  let items = route(3, st) ++ swap_button(78, 127)
-    ++ outlined(3, 3, 90, 13, "CANCEL", Msg.Finish);
+  let cancel = outlined(3, 3, 90, 13, "CANCEL", Msg.Finish);
+  if broken(st.checking) || broken(st.savings) {
+    return cancel ++ [
+      centered(84, what_failed(st), Color.Red),
+      button(3, 21, 90, 13, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
+    ];
+  }
+  if !both_ready(st) {
+    return cancel ++ [centered(84, "LOADING...", Color.Black)];
+  }
+  let items = route(3, st) ++ swap_button(78, 127) ++ cancel;
+  if out_of_date(st) {
+    items = items ++ [centered(99, "BALANCES OUT OF DATE", Color.Red)];
+  }
+  if balance(ledger(st, st.from)) < 0 {
+    return items ++ [centered(84, account_name(st.from) ++ " IS OVERDRAWN", Color.Red)];
+  }
   if most_movable(st) == 0 {
     return items ++ [centered(84, account_name(st.from) ++ " IS EMPTY", Color.Red)];
   }
@@ -95,6 +115,9 @@ fn choosing(st: State) -> List {
   if can_send(st) {
     return items ++ [button(3, 21, 90, 13, "MOVE " ++ dollars(st.amount),
       Color.Green, Color.Black, Msg.Send)];
+  }
+  if st.amount > most_movable(st) {
+    return items ++ [centered(25, account_name(st.from) ++ " HOLDS LESS", Color.Red)];
   }
   return items;
 }

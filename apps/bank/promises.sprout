@@ -9,12 +9,12 @@ fn confirmation_matches_move(st: State) -> Bool {
     && last_move_is(ledger(st, other(st.from)), st.amount);
 }
 
+// Looks at the account's record of moves: the bank's own history replaces its entries.
 fn last_move_is(l: Ledger, amount: Int) -> Bool {
-  if len(l.entries) == 0 {
+  if len(l.moves) == 0 {
     return false;
   }
-  let e = at(l.entries, len(l.entries) - 1);
-  return e.moved && e.amount == amount;
+  return at(l.moves, len(l.moves) - 1).amount == amount;
 }
 
 promise "A move never exceeds what the account holds."
@@ -26,4 +26,31 @@ fn move_within_balance(st: State) -> Bool {
 promise "Neither account's balance goes below zero."
 fn balances_not_negative(st: State) -> Bool {
   return balance(st.checking) >= 0 && balance(st.savings) >= 0;
+}
+
+promise "Every transaction the bank sends counts, even ones that look the same."
+fn every_transaction_counts(st: State) -> Bool {
+  return len(st.checking.entries) >= st.checking.seen
+    && len(st.savings.entries) >= st.savings.seen;
+}
+
+promise "Money only moves when both balances are known."
+fn moves_need_balances(st: State) -> Bool {
+  return st.stage != Stage.Sending || both_ready(st);
+}
+
+promise "Transactions are always in day order."
+fn in_day_order(st: State) -> Bool {
+  return sorted(st.checking.entries) && sorted(st.savings.entries);
+}
+
+fn sorted(entries: List) -> Bool {
+  let day = 0;
+  for e in entries {
+    if e.day < day {
+      return false;
+    }
+    day = e.day;
+  }
+  return true;
 }

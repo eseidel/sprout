@@ -13,14 +13,23 @@ t0=$(date +%s)
 lake build serve >/dev/null
 t1=$(date +%s)
 echo "change $app: \"${text:0:60}\"" >> out/timing.log
+# Everything the agent would otherwise spend turns reading: the language, the app and
+# the contracts of the servers it uses.
+context=$( {
+  echo "=== docs/LANGUAGE.md ==="; cat docs/LANGUAGE.md
+  for f in apps/$app/*.sprout(N); do echo "=== $f ==="; cat $f; done
+  for s in $(sed -n 's/^uses \([a-z_]*\);.*/\1/p' apps/$app/*.sprout(N) | sort -u); do
+    echo "=== servers/$s/contract.sprout ==="; cat servers/$s/contract.sprout
+  done
+} )
 claude -p --output-format json --allowedTools "Read" "Edit" "Write" "Glob" "Bash(.lake/build/bin/serve --check *)" -- "
 You are changing the sprout app in apps/$app (it may be empty: then you are creating it).
 The request, in the user's words:
 
     $text
 
-Read docs/LANGUAGE.md, every .sprout file in apps/$app, and the contract of any server
-the app uses (servers/<name>/contract.sprout). Then make the change.
+The language docs, every .sprout file in apps/$app, and the contract of each server the
+app uses are below, as they are now; don't read them again. Then make the change.
 
 - Use a phone-shaped screen: declare \`screen 96 160;\` if the app has no screen yet.
 - Make it look decent: clear layout, nothing overlapping, text that fits.
@@ -37,7 +46,9 @@ allows. Fix anything it reports as broken, including crashes, by fixing the app.
 Finish with a read-back for the user, in plain words, at most 6 lines:
 - the decisions you made that they might want to change (the most important first);
 - then one line: \"Also handled: ...\" listing the smaller details briefly.
-Mention promises only as a count of those you added, unless one blocked the change." < /dev/null > out/change.json
+Mention promises only as a count of those you added, unless one blocked the change.
+
+$context" < /dev/null > out/change.json
 t2=$(date +%s)
 python3 - <<'PY'
 import json

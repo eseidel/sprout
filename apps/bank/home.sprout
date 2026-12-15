@@ -5,12 +5,20 @@ fn view(st: State) -> List {
   if st.page == Page.Move {
     return move_page(st);
   }
-  return [centered(152, "MY BANK", Color.Black)]
+  return [heading(st)]
     ++ overview(st)
     ++ account_card(2, st, Account.Checking, Msg.ShowChecking)
     ++ account_card(49, st, Account.Savings, Msg.ShowSavings)
     ++ details(ledger(st, st.shown))
     ++ move_bar(st);
+}
+
+// The title, or a warning when the bank has stopped sending changes.
+fn heading(st: State) -> Draw {
+  if out_of_date(st) {
+    return button(8, 150, 80, 9, "OUT OF DATE. RETRY", Color.Red, Color.White, Msg.Retry);
+  }
+  return centered(152, "MY BANK", Color.Black);
 }
 
 // The total and its graph. Without both accounts there is no total: say which is missing
@@ -177,20 +185,17 @@ fn newest_first(entries: List) -> List {
 }
 
 fn transactions(l: Ledger) -> List {
-  let heading = "LATEST TRANSACTIONS";
+  let title = "LATEST TRANSACTIONS";
   if len(l.entries) > 5 {
-    heading = "LATEST 5 OF " ++ str(len(l.entries));
+    title = "LATEST 5 OF " ++ str(len(l.entries));
   }
-  let items = [text(3, 63, heading, Color.Black)];
+  let items = [text(3, 63, title, Color.Black)];
   let y = 54;
   for e in newest_first(l.entries) {
     if y >= 26 {
       items = items ++ entry_row(y, e);
     }
     y = y - 7;
-  }
-  if l.repeats > 0 {
-    items = items ++ [text(3, 18, "REPEATS LEFT OUT: " ++ str(l.repeats), Color.Red)];
   }
   return items;
 }
