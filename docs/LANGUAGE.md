@@ -114,8 +114,13 @@ tap and the button it hit, every request sent, every server reply, every screen 
 It never mentions the app's state or its functions: those are how the app works, and a
 promise written in their terms only restates the code.
 
-An app's promises are in `apps/<app>/Promises.lean`, listed by app in
-`apps/Promises.lean`; `Sprout/Trace.lean` has the trace and the helpers for reading it. For example:
+An app's spec has two levels. The explicit spec is what the user asked for:
+`apps/<app>/Promises.lean` (promises, each with the user's words in `asked`) and
+`apps/<app>/constraints.md` (what no promise can check). It is append-only; only the user
+retires part of it. The implicit spec, `apps/<app>/Implicit.lean`, is what agents added:
+checked like the rest, but nobody asked for it. Requests are logged, verbatim, in
+`apps/<app>/intent.jsonl`. Each app is listed in `apps/Promises.lean`; `Sprout/Trace.lean`
+has the trace and the helpers for reading it. For example:
 
     def balanceNeverNegative : Promise where
       text := "The balance never goes negative."
