@@ -8,7 +8,8 @@ way. Outside anything proved.
 
     serve APP_DIR        load every .sprout file in APP_DIR and run it
 
-Requests: `reset`, `tap X Y` (a pixel, `y` up), `frame`, `state`. Frames are answered
+Requests: `reset`, `tap X Y` (a pixel, `y` up), `frame`, `state`, `items` (the
+text and buttons on screen, as JSON). Frames are answered
 with `frame W H PIXELS` (one color digit 0–7 per pixel, top row first), `state` with
 `state VALUE`, and failures with `error MESSAGE`. A tap that fails leaves the state as it
 was.
@@ -39,6 +40,15 @@ def render (p : Program) (st : Value) : String :=
         out := out.push (Char.ofNat (48 + (pixel items (x, y)).index))
     return out
 
+/-- The display list's text and buttons, in screen coordinates, as JSON. -/
+partial def itemsJson (items : List Value) (dx dy : Int) : List String :=
+  items.flatMap fun v => match v with
+    | .text x y s _ => [s!"\{\"kind\":\"text\",\"text\":\"{s}\",\"x\":{x + dx},\"y\":{y + dy}}"]
+    | .button x y w h l _ _ _ =>
+      [s!"\{\"kind\":\"button\",\"text\":\"{l}\",\"x\":{x + dx},\"y\":{y + dy},\"w\":{w},\"h\":{h}}"]
+    | .group x y _ _ vs => itemsJson vs (x + dx) (y + dy)
+    | _ => []
+
 def oneLine (s : String) : String := s.replace "\n" " "
 
 partial def loop (p : Program) (st : Option Value) : IO Unit := do
@@ -55,6 +65,13 @@ partial def loop (p : Program) (st : Option Value) : IO Unit := do
   | ["frame"] =>
     match st with
     | some st => say (render p st)
+    | none => say "error not running"
+    loop p st
+  | ["items"] =>
+    match st with
+    | some s => match view p s with
+      | .ok items => say ("items [" ++ ",".intercalate (itemsJson items 0 0) ++ "]")
+      | .error e => say s!"error {e}"
     | none => say "error not running"
     loop p st
   | ["state"] =>

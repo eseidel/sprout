@@ -36,8 +36,12 @@ fn view(st: State) -> List {
   can't pass `inout`.
 - **Enum cases are written `Enum.Case`** (`Page.Home`), not `Page::Home`. Enums have no
   payloads. Compare with `==`. There is no `match`; use `if` / `else if`.
-- **Every function body uses `return`.** No implicit last-expression return.
-- **`let` is always mutable** (no `mut`) and can't redefine a name.
+- **Every function that returns a value uses `return`.** No implicit last-expression
+  return. A function with no return type may use a bare `return;`.
+- **`let` is always mutable** (no `mut`): `let items = [a]; items = items ++ [b];`. It
+  can't redefine a name that is already defined; a `let` inside an `if` block ends with
+  the block, so separate branches may each `let` the same name.
+- **Struct literals list every field.**
 - **Types:** `Int` (32-bit; overflow and division by zero are errors), `Bool`,
   `String`, `List`, `Draw` (one drawing item), `Fn`, and your structs and enums. `List`
   has no element type. Types are checked when a function is called and when it returns.
