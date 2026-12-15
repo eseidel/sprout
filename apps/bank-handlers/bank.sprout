@@ -1,0 +1,41 @@
+// Bank, in the handlers style: buttons carry a function that changes the state it is
+// handed (inout), and nothing else.
+
+enum Page { Home, Confirm }
+
+struct State { balance: Int, page: Page }
+
+fn init() -> State {
+  return State { balance: 1234, page: Page.Home };
+}
+
+fn on_pay(inout st: State) {
+  st.page = Page.Confirm;
+}
+
+fn on_ok(inout st: State) {
+  st.balance = st.balance - 25;
+  st.page = Page.Home;
+}
+
+fn on_cancel(inout st: State) {
+  st.page = Page.Home;
+}
+
+fn view(st: State) -> List {
+  if st.page == Page.Home {
+    return [
+      centered(70, "BANK"),
+      centered(62, "BALANCE"),
+      centered(54, dollars(st.balance)),
+      button(12, 4, 24, 11, "PAY", Color.Blue, Color.White, on_pay),
+    ];
+  }
+  return [
+    centered(70, "PAY"),
+    centered(62, "$25?"),
+    button(6, 26, 36, 11, "OK", Color.Green, Color.White, on_ok),
+    rect(6, 10, 36, 11, Color.Black),
+    button(7, 11, 34, 9, "CANCEL", Color.White, Color.Black, on_cancel),
+  ];
+}

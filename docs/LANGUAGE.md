@@ -1,0 +1,74 @@
+# The language
+
+Rust-like syntax, with value semantics (like Swift structs) and Swift's `inout`. If
+you're unsure how to write something, write it as you would in Rust; the differences are
+listed here.
+
+```rust
+enum Page { Home, Confirm }
+struct State { balance: Int, page: Page }
+
+fn init() -> State {
+  return State { balance: 1234, page: Page.Home };
+}
+
+fn on_ok(inout st: State) {
+  st.balance = st.balance - 25;
+  st.page = Page.Home;
+}
+
+fn view(st: State) -> List {
+  if st.page == Page.Home {
+    return [text(10, 54, "$" ++ str(st.balance), Color.Black)];
+  }
+  return [];
+}
+```
+
+## Differences from Rust
+
+- **Values are never shared.** `let b = a;` copies. There are no references, borrows or
+  lifetimes. A function can change its own locals and its `inout` parameters, nothing
+  else. There are no globals.
+- **`inout`:** declare `fn f(inout x: T)`; call as a statement, `f(&x);` or
+  `f(&st.field);`. The callee works on a copy that is written back when it returns. The
+  same variable can't be passed `inout` twice in one call. Calls inside expressions
+  can't pass `inout`.
+- **Enum cases are written `Enum.Case`** (`Page.Home`), not `Page::Home`. Enums have no
+  payloads. Compare with `==`. There is no `match`; use `if` / `else if`.
+- **Every function body uses `return`.** No implicit last-expression return.
+- **`let` is always mutable** (no `mut`) and can't redefine a name.
+- **Types:** `Int` (32-bit; overflow and division by zero are errors), `Bool`,
+  `String`, `List`, `Draw` (one drawing item), `Fn`, and your structs and enums. `List`
+  has no element type. Types are checked when a function is called and when it returns.
+- **Strings and lists** join with `++`. `str(n)` formats an `Int`; `len(s)` is a
+  string's length.
+- No loops, closures, methods, traits, generics, `match`, `Option` or modules (every
+  `.sprout` file in an app's directory is one program). Recursion works.
+- Comments are `//`.
+
+## Drawing
+
+`(0, 0)` is the bottom-left of the 48 × 80 screen; `y` goes up. A view returns a list of
+items; later items draw over earlier ones; the background is white.
+
+- `rect(x, y, w, h, color)`
+- `text(x, y, s, color)`: 3×5 pixel capitals, 4 pixels per character
+  (`4 * len(s) - 1` wide), bottom-left corner at `(x, y)`.
+- `button(x, y, w, h, label, fill, ink, action)`: a filled rectangle with the label
+  centred. `action` is what a tap on it does (see below).
+- `group(x, y, w, h, items)`: `items` in the group's own coordinates, clipped to it.
+
+Colors: `Color.Black`, `Blue`, `Green`, `Cyan`, `Red`, `Magenta`, `Yellow`, `White`.
+
+## An app
+
+- `fn init() -> State`: the state the app starts in.
+- `fn view(st: State) -> List`: what to show.
+- What a button's `action` is, in one of two styles:
+  - a function `fn on_x(inout st: State)`, called with the state when the button is
+    tapped; or
+  - any other value (usually an enum case), passed to
+    `fn update(st: State, m: Msg) -> State`, which returns the new state.
+
+A tap goes to the topmost button under it; a tap on no button does nothing.
