@@ -1,13 +1,21 @@
 #!/bin/zsh
-# Ask for a change to an app, in plain English. Two agents, kept apart:
+# Ask for a change to an app, in plain English. Intent is append-only, and only
+# constraints reach the code:
 #
-# 1. The spec agent turns the request into promises (apps/APP/Promises.lean): what must
-#    always or never happen, as predicates over the app's trace. It can't touch the app.
-# 2. The implementation agent changes the app until every promise holds. It can't touch
-#    the promises, so it can't make a change pass by weakening one.
+# 1. Your words are appended, verbatim, to apps/APP/intent.jsonl.
+# 2. The spec agent turns them into constraints, appended to the app's spec: promises
+#    (apps/APP/Promises.lean, checked on every explored trace) and, for what no promise
+#    can check, plain statements (apps/APP/constraints.md). It can only add; a check
+#    enforces that. It can't touch the app.
+# 3. The implementation agent changes the app until it meets the spec. It never sees your
+#    words, the intent log or the spec agent's notes: only the spec. It can't touch the
+#    spec.
 #
-# Proofs, by a third agent that can touch neither, come later. The read-back goes to
-# out/change.txt; timings to out/timing.log.
+# The checker holds the app to the whole spec on every change: that is the ratchet.
+# Proofs, separately, strengthen "holds in every state explored" to "holds always".
+# (The real version of this separation is a hermetic build action, Bazel-style, whose
+# only inputs are the spec.)
+# The read-back goes to out/change.txt; timings to out/timing.log.
 #
 #     tools/change APP "Show my transactions."
 set -e
@@ -16,21 +24,32 @@ app=$1; text=$2
 [[ -n $app && -n $text ]] || { echo "usage: tools/change APP \"ENGLISH\"" >&2; exit 2; }
 mkdir -p apps/$app out
 pfile=apps/$app/Promises.lean
+cfile=apps/$app/constraints.md
+ilog=apps/$app/intent.jsonl
+touch $cfile $ilog
 t0=$(date +%s)
 lake build serve >/dev/null
 echo "change $app: \"${text:0:60}\"" >> out/timing.log
-[[ -f $pfile ]] && cp $pfile out/promises.before || rm -f out/promises.before
-# Everything the agents would otherwise spend turns reading.
-context=$( {
+[[ -f $pfile ]] && cp $pfile out/promises.before || : > out/promises.before
+cp $cfile out/constraints.before
+python3 - "$ilog" "$text" <<'PY'
+import json, sys, datetime
+with open(sys.argv[1], 'a') as f:
+    f.write(json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"), "words": sys.argv[2]}) + "\n")
+PY
+
+spec_files() {
+  echo "=== $pfile ==="; cat $pfile
+  echo "=== $cfile ==="; cat $cfile
+}
+common() {
   echo "=== docs/LANGUAGE.md ==="; cat docs/LANGUAGE.md
   echo "=== Sprout/Trace.lean ==="; cat Sprout/Trace.lean
-  [[ -f $pfile ]] && { echo "=== $pfile ==="; cat $pfile; }
   for f in apps/$app/*.sprout(N); do echo "=== $f ==="; cat $f; done
   for s in $(sed -n 's/^uses \([a-z_]*\);.*/\1/p' apps/$app/*.sprout(N) | sort -u); do
     echo "=== servers/$s/contract.sprout ==="; cat servers/$s/contract.sprout
   done
-} )
-
+}
 log() {
   python3 - "$1" "$2" <<'PY'
 import json, sys
@@ -40,84 +59,107 @@ with open('out/timing.log', 'a') as f:
     f.write(f"  {sys.argv[1].split('/')[-1][:-5]}: {r.get('duration_ms', 0)/1000:.0f} s, {r.get('num_turns')} turns, ${r.get('total_cost_usd', 0):.2f}\n")
 PY
 }
+stop() {
+  echo "Spec: stopped, nothing changed. $1" > out/change.txt
+  cat out/change.txt
+  exit 1
+}
 
 claude -p --output-format json \
-  --allowedTools "Read" "Glob" "Edit($pfile)" "Write($pfile)" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" \
+  --allowedTools "Read" "Glob" "Edit($pfile)" "Write($pfile)" "Edit($cfile)" "Write($cfile)" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" \
   -- "
-You write the spec for a change to the sprout app in apps/$app. Another agent will change
-the app afterwards to meet your spec; you don't change the app. The request, in the
-user's words:
+You write the spec for a sprout app, apps/$app, from what the user asks. You don't change
+the app. Another agent changes it to meet the spec, and that agent never sees the user's
+words: only the spec. So anything the user wants that isn't in the spec is lost.
+
+The user's words:
 
     $text
 
-Promises are a ratchet: what the user asks for must stay true through every later change
-(\"all buttons should be rounded\" covers buttons added later). So turn every part of the
-request that anyone could observe into promises in $pfile, wording and look included
-(\"an empty account says SAVINGS IS EMPTY\"), stated as generally as the user meant it.
-Each is a Lean predicate over what was tapped, sent, replied and shown (see Promises in
-the docs; Sprout/Trace.lean has the helpers), never over the app's state or functions,
-with \`asked\` set to the user's words, verbatim. Say what the user asked for, no more and
-no less. Skip only what nothing observable could check, or what the user says is one-off.
+The spec is append-only: intent accumulates, and what the user asks for stays true
+through every later change (\\"all buttons should be rounded\\" covers buttons added later).
+Append to it:
 
-Only add: never change or remove anything already in $pfile (except adding to \`all\`).
-If the request conflicts with an existing promise, add nothing and say which promise it
-conflicts with and how; the user decides.
+- Promises, in $pfile: every part of the request anyone could observe, wording and look
+  included (\\"an empty account says SAVINGS IS EMPTY\\"), stated as generally as the user
+  meant it. Each is a Lean predicate over what was tapped, sent, replied and shown (see
+  Promises in the docs; Sprout/Trace.lean has the helpers), never over the app's state or
+  functions, with \\\`asked\\\` set to the user's words, verbatim.
+- Constraints, in $cfile: one line each, for what the user wants that no promise can
+  check (\\"the graph is easy to read at a glance\\"). Declarative: how the app must be,
+  never an edit to make (\\"move the button left\\" becomes where the button belongs).
+
+Say what the user asked for, no more and no less. Never change or remove anything already
+in either file (except adding to \\\`all\\\`). If the request conflicts with something there,
+add nothing and say which one it conflicts with and how; the user decides.
 
 Then run: lake build serve
 and: .lake/build/bin/serve --check apps/$app --limit 10000
-Fix any error in your promises. A new promise that the current app breaks is expected:
-it shows the spec says something new.
+Fix any error in your promises. A new promise that the current app breaks is expected.
 
-Finish with at most 3 lines for the user: each promise you added or changed, in plain
-words, and whether the app breaks it now; or that the request needed no new promise.
+Finish with at most 3 lines for the user: what you added, in plain words, and whether
+the app breaks it now; or what it conflicts with.
 
-The docs, trace helpers, current promises, app and server contracts are below; don't
-read them again.
+The spec, docs, trace helpers, app and server contracts are below; don't read them again.
 
-$context" < /dev/null > out/spec.json
+$(spec_files)
+$(common)" < /dev/null > out/spec.json
 log out/spec.json out/spec.txt
 t1=$(date +%s)
 
-# The ratchet, enforced rather than asked for: the spec agent may only add.
-if [[ -f out/promises.before ]] && ! python3 - out/promises.before $pfile <<'PY'
+# The ratchet, enforced: the spec only grows.
+if ! python3 - out/promises.before $pfile out/constraints.before $cfile <<'PY'
 import difflib, sys
-old = open(sys.argv[1]).read().splitlines()
-new = open(sys.argv[2]).read().splitlines()
+old, new = open(sys.argv[1]).read().splitlines(), open(sys.argv[2]).read().splitlines()
 in_all = False
 for line in difflib.ndiff(old, new):
     body = line[2:]
     if body.startswith('def all'): in_all = True
     elif in_all and body.strip() == '': in_all = False
     if line.startswith('- ') and not in_all:
-        print(f"removed or changed: {body.strip()}")
-        sys.exit(1)
+        print(f"changed a promise: {body.strip()}"); sys.exit(1)
+if not open(sys.argv[4]).read().startswith(open(sys.argv[3]).read()):
+    print("changed a constraint"); sys.exit(1)
 PY
 then
-  cp out/promises.before $pfile
+  cp out/promises.before $pfile; cp out/constraints.before $cfile
   lake build serve >/dev/null
-  msg="Spec: stopped. The spec agent tried to change or remove an existing promise, so nothing was changed. It said: $(cat out/spec.txt)"
-  echo "$msg" > out/change.txt; cat out/change.txt
-  exit 1
+  stop "The spec agent tried to change or remove part of the spec. It said: $(cat out/spec.txt)"
 fi
-if grep -qi "conflicts with" out/spec.txt; then
-  { echo "Spec: stopped, nothing changed. $(cat out/spec.txt)"; } > out/change.txt
-  cat out/change.txt
-  exit 1
-fi
+grep -qi "conflicts with" out/spec.txt && stop "$(cat out/spec.txt)"
+
+# What the spec gained, mechanically: the only news the implementation agent gets.
+added=$(python3 - out/promises.before $pfile out/constraints.before $cfile <<'PY'
+import difflib, sys
+old, new = open(sys.argv[1]).read().splitlines(), open(sys.argv[2]).read().splitlines()
+out = [l[2:] for l in difflib.ndiff(old, new) if l.startswith('+ ')]
+cold = open(sys.argv[3]).read()
+cnew = open(sys.argv[4]).read()[len(cold):]
+print("\n".join(out) + ("\n" + cnew if cnew.strip() else ""))
+PY
+)
+python3 - "$ilog" "$added" <<'PY'
+import json, re, sys
+lines = open(sys.argv[1]).read().splitlines()
+entry = json.loads(lines[-1])
+entry["promises"] = re.findall(r'name := "([^"]+)"', sys.argv[2])
+entry["constraints"] = [l.strip() for l in sys.argv[2].splitlines() if l.startswith("- ")]
+lines[-1] = json.dumps(entry)
+open(sys.argv[1], 'w').write("\n".join(lines) + "\n")
+PY
 
 claude -p --output-format json \
-  --allowedTools "Read" "Glob" "Edit(apps/$app/*.sprout)" "Write(apps/$app/*.sprout)" "Bash(.lake/build/bin/serve --check *)" "Bash(tools/screens *)" \
-  --disallowedTools "Edit($pfile)" "Write($pfile)" \
+  --allowedTools "Read(apps/$app/*.sprout)" "Read($pfile)" "Read($cfile)" "Read(docs/**)" "Read(Sprout/**)" "Read(servers/**)" "Read(out/screens.png)" "Read(out/screens.json)" "Glob" "Edit(apps/$app/*.sprout)" "Write(apps/$app/*.sprout)" "Bash(.lake/build/bin/serve --check *)" "Bash(tools/screens *)" \
+  --disallowedTools "Read($ilog)" "Read(out/spec.*)" "Read(out/change.*)" "Read(out/session.json)" "Edit($pfile)" "Write($pfile)" "Edit($cfile)" "Write($cfile)" \
   -- "
-You are changing the sprout app in apps/$app (it may be empty: then you are creating it).
-The request, in the user's words:
+You implement the sprout app in apps/$app (it may be empty: then you are creating it). Its
+spec is $pfile (promises, checked) and $cfile (constraints, not checked); both are below.
+The spec just gained this, which the app may not meet yet:
 
-    $text
+$added
 
-The spec is $pfile (below, already updated for this request by the spec agent, who said:
-$(cat out/spec.txt)
-). Change the app until every promise holds. You can't edit the promises: if one can't be
-met, or contradicts the request, stop and say so instead.
+Change the app until it meets the whole spec. You can't edit the spec: if part of it
+can't be met, or two parts conflict, stop and say so.
 
 - Use a phone-shaped screen: declare \`screen 96 160;\` if the app has no screen yet.
 - Make it look decent: clear layout, nothing overlapping, text that fits.
@@ -133,15 +175,13 @@ can show into out/screens.png (numbered; out/screens.json has the steps to reach
 and read that image. Fix overlapping or clipped text, misaligned layout, and screens a
 person would find confusing.
 
-Finish with a read-back for the user, in plain words, at most 5 lines:
-- the decisions you made that they might want to change (the most important first),
+Finish with a read-back, in plain words, at most 5 lines:
+- the decisions you made that the user might want to change (the most important first),
   naming a screen by its number in out/screens.png where that helps;
 - then one line: \"Also handled: ...\" listing the smaller details briefly.
 
-The docs, trace helpers, promises, app and server contracts are below, as they were
-before the spec agent ran: read $pfile again for the new promises.
-
-$context" < /dev/null > out/impl.json
+$(spec_files)
+$(common)" < /dev/null > out/impl.json
 log out/impl.json out/impl.txt
 t2=$(date +%s)
 { echo "Spec: $(cat out/spec.txt)"; echo; cat out/impl.txt; } > out/change.txt
