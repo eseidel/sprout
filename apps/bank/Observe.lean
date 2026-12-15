@@ -1,10 +1,13 @@
-import Sprout.Trace
+module
+
+public import Sprout.Trace
 
 /-! # Bank: reading what happened
 
 What the bank said, what the app asked it, and what the app showed, for Bank's promises
 to be written in. -/
 
+@[expose] public section
 namespace Promises.Bank
 open Sprout
 

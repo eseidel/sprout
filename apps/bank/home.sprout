@@ -4,7 +4,7 @@
 
 fn view(st: State) -> List<Draw> {
   // A move that was sent still gets its own page, to say how it went.
-  if any_broken(st) && (st.page == Page.Home || st.stage == Stage.Choosing) {
+  if any_broken(st) && (st.page == Page.Home || stage(st.move) == Stage.Choosing) {
     return load_failed(st);
   }
   if st.page == Page.Move {
@@ -24,7 +24,7 @@ fn load_failed(st: State) -> List<Draw> {
     centered(92, "FAILED TO LOAD ACCOUNT", Color.Black),
   ] ++ rounded(18, 68, 60, 15, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry);
   // How the last move went, until it has been seen.
-  if st.stage != Stage.Choosing {
+  if stage(st.move) != Stage.Choosing {
     return items ++ move_bar(st);
   }
   return items;
@@ -48,7 +48,7 @@ fn overview(st: State) -> List<Draw> {
     text(3, 143, "TOTAL", Color.Black),
     right_text(93, 143, dollars(balance(l)), Color.Black),
   ];
-  if len(l.entries) == 0 && l.opening == 0 {
+  if len(entries(l)) == 0 && opening(l) == 0 {
     return items ++ [centered(120, "NOTHING TO GRAPH YET", Color.Black)];
   }
   return items ++ graph(l);
@@ -72,10 +72,10 @@ fn account_card(x: Int, st: State, a: Account, m: Msg) -> List<Draw> {
 }
 
 fn balance_text(l: Ledger) -> String {
-  if l.status == Status.Ready {
+  if status(l) == Status.Ready {
     return dollars(balance(l));
   }
-  if l.status == Status.Loading {
+  if status(l) == Status.Loading {
     return "LOADING";
   }
   return "UNKNOWN";
@@ -83,10 +83,10 @@ fn balance_text(l: Ledger) -> String {
 
 // The chosen account's transactions.
 fn details(l: Ledger) -> List<Draw> {
-  if l.status == Status.Loading {
+  if status(l) == Status.Loading {
     return [centered(45, "LOADING...", Color.Black)];
   }
-  if len(l.entries) == 0 {
+  if len(entries(l)) == 0 {
     return [
       centered(49, "NO TRANSACTIONS", Color.Black),
       centered(40, "IN THE LAST 30 DAYS", Color.Black),
@@ -104,9 +104,9 @@ struct Point { day: Int, balance: Int }
 // window starts with a quiet day.
 fn points(l: Ledger) -> List<Point> {
   let out = [];
-  let day = window_start(l.today);
-  let total = l.opening;
-  for e in l.entries {
+  let day = window_start(ledger_day(l));
+  let total = opening(l);
+  for e in entries(l) {
     if e.day > day {
       out = out ++ [Point { day: day, balance: total }];
     }
@@ -142,26 +142,26 @@ fn graph(l: Ledger) -> List<Draw> {
     text(3, 135, "HIGHEST", Color.Black),
     right_text(93, 135, dollars(high), Color.Black),
   ];
-  let start = window_start(l.today);
+  let start = window_start(ledger_day(l));
   let prev = at(ps, 0);
   for q in ps {
     if q.day > prev.day {
-      items = items ++ [bar(prev, q.day, start, zero, range)];
+      items = items ++ [bar(prev, day_x(q.day, start), start, zero, range)];
     }
     prev = q;
   }
   return items ++ [
-    bar(prev, l.today + 1, start, zero, range),
+    bar(prev, day_x(ledger_day(l), start) + 3, start, zero, range),
     rect(3, zero, 90, 1, Color.Black),
     text(3, 99, "29 DAYS AGO", Color.Black),
     right_text(93, 99, "TODAY", Color.Black),
   ];
 }
 
-// The balance `p`, from its day up to (not including) day `until`.
+// The balance `p`, from its day's column up to (not including) pixel `until`.
 fn bar(p: Point, until: Int, start: Int, zero: Int, range: Int) -> Draw {
   let x = day_x(p.day, start);
-  let w = day_x(until, start) - x;
+  let w = until - x;
   let h = abs(p.balance) * graph_height() / range;
   if p.balance < 0 {
     return rect(x, zero - h, w, h, Color.Red);
@@ -181,14 +181,14 @@ fn newest_first(entries: List<Entry>) -> List<Entry> {
 
 fn transactions(l: Ledger) -> List<Draw> {
   let title = "LATEST TRANSACTIONS";
-  if len(l.entries) > 5 {
-    title = "LATEST 5 OF " ++ str(len(l.entries));
+  if len(entries(l)) > 5 {
+    title = "LATEST 5 OF " ++ str(len(entries(l)));
   }
   let items = [text(3, 63, title, Color.Black)];
   let y = 54;
-  for e in newest_first(l.entries) {
+  for e in newest_first(entries(l)) {
     if y >= 26 {
-      items = items ++ entry_row(y, e, l.today);
+      items = items ++ entry_row(y, e, ledger_day(l));
     }
     y = y - 7;
   }
@@ -216,15 +216,15 @@ fn entry_row(y: Int, e: Entry, now: Int) -> List<Draw> {
 
 // The bar along the bottom: start moving money, or how the current move is going.
 fn move_bar(st: State) -> List<Draw> {
-  if st.stage == Stage.Sending {
-    return rounded(3, 2, 90, 13, "MOVING " ++ dollars(st.amount) ++ "...",
+  if stage(st.move) == Stage.Sending {
+    return rounded(3, 2, 90, 13, "MOVING " ++ dollars(amount(st.move)) ++ "...",
       Color.Black, Color.White, Msg.OpenMove);
   }
-  if st.stage == Stage.Done {
-    return rounded(3, 2, 90, 13, "MOVED " ++ dollars(st.amount),
+  if stage(st.move) == Stage.Done {
+    return rounded(3, 2, 90, 13, "MOVED " ++ dollars(amount(st.move)),
       Color.Green, Color.Black, Msg.OpenMove);
   }
-  if st.stage == Stage.Refused {
+  if stage(st.move) == Stage.Refused {
     return rounded(3, 2, 90, 13, "MOVE FAILED", Color.Red, Color.White, Msg.OpenMove);
   }
   if both_ready(st) {

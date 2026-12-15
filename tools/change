@@ -13,14 +13,12 @@
 # 2. The spec agent adds to the explicit spec. If your words contradict it, nothing
 #    changes: you get the contradiction explained, with your earlier words. It may revise
 #    the implicit spec where your words conflict with it.
-# 3. Bazel builds the app from the spec alone (//:APP_app, tools/implement): an agent
-#    writes it from scratch, in a directory holding only the spec, the language and the
-#    server contracts. It never sees your words, the log, the repo or the previous code.
-#    The same spec gives the cached app; a new spec, a new app.
+# 3. Bazel builds the app from the spec (//:APP_app, tools/implement): an agent changes the
+#    current code to meet it, in a directory holding only the spec, the code, the language
+#    and the server contracts. It never sees your words, the log or the repo.
 # 4. The spec side checks the result itself, with a checker built from the spec.
 #
-# The checker holding every new app to the whole spec is the ratchet. Proofs, separately,
-# will strengthen "holds in every state explored" to "holds always". Read-back:
+# The checker holding every new app to the whole spec is the ratchet. Read-back:
 # out/change.txt. Timings: out/timing.log.
 #
 #     tools/change APP "Show my transactions." [--spec-only]

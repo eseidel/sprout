@@ -12,7 +12,9 @@ way. Outside anything proved.
     serve --check APP_DIR [--limit N]  check the app's promises (apps/<app>/Promises.lean) on the trace to every reachable state
     serve --screens APP_DIR [--limit N]  every distinct screen, to out/screens.json
     serve --replay APP_DIR STEP...  follow the steps (`x,y`, `r:k:i`) and evaluate each promise
-    serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
+    serve --emit APP_DIR NS ROOT MODULE
+                                 print one module of the app (`app`: what is in none) as Lean, in
+                                 namespace NS; other modules are imported from ROOT
 
 Requests: `reset`, `tap X Y` (a pixel, `y` up), `tick` (time passes at the stand-in
 servers), `reply K I` (answer pending request K
@@ -174,9 +176,9 @@ def main (args : List String) : IO UInt32 := do
           IO.println s!"{if q.holds tr then "✓" else "✗"} {q.name}"
         IO.println s!"after {tr.now.did.show}, the screen shows {tr.now.labels.filter (· != "")}"
         return 0
-  | ["--emit", dir, ns] =>
+  | ["--emit", dir, ns, root, module] =>
     match ← loadApp dir with
-    | .ok p => match Emit.program p ns with
+    | .ok p => match Emit.moduleFile p ns root (if module == "app" then "" else module) with
       | .ok src => IO.print src; return 0
       | .error e => IO.eprintln e; return 1
     | .error e => IO.eprintln e; return 1

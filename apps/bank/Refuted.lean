@@ -1,4 +1,5 @@
-import apps.bank.Proofs
+import apps.bank.Model
+import apps.bank.Promises
 
 /-! # Bank: promises the app breaks
 
@@ -8,14 +9,9 @@ crash), checked by Lean's kernel playing the run. They hold of the code they wer
 in: after a change, rerun `tools/refute`.
 
 Also broken in runs of the compiled code, which the kernel can't play to the end (the
-promise uses well-founded recursion, or the replay is too big): additions_and_subtractions, bad_data_is_not_shown, days_trail_today, failed_has_no_balance, failure_is_one_screen, graph_is_combined, listed_days_are_recent, move_within_balance, moved_says_where, moves_need_balances, shows_recent_transactions. -/
+promise uses well-founded recursion, or the replay is too big): additions_and_subtractions, bad_data_is_not_shown, days_trail_today, graph_is_combined, listed_days_are_recent, moved_says_where, shows_recent_transactions. -/
 
 namespace Bank.Refuted
 open Sprout Promises.Bank
-
-/-- 2 events; the last crashes the app. -/
-theorem refuted_never_crashes : ¬ Bank.model.NeverCrashes :=
-  Bank.model.not_neverCrashes (evs := [
-    .answer 0 ⟨true, 1, 52, 2857, [⟨29, 1750⟩]⟩]) (e := .answer 0 ⟨true, 2, 2147483647, -33, [⟨2147483619, 2634⟩, ⟨2147483645, 341⟩, ⟨2147483636, 779⟩]⟩) (by decide)
 
 end Bank.Refuted

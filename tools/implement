@@ -4,7 +4,7 @@
 #     tools/implement change|fresh APP CHECKER OUT_TAR OUT_READBACK OUT_JSON -- INPUTS...
 #
 # Copies only the declared inputs (the app's spec, the language docs, the trace helpers,
-# the server contracts and, for change, the app's current code) into a fresh directory
+# the server contracts and, for change, the app's current code and its modules' specs) into a fresh directory
 # outside the repo, with the checker, and has an agent make the app there meet the spec.
 # The agent may read only that directory: no request, no intent log, no repo, no
 # history. fresh writes the app blind, with no code to start from (//:APP_fresh).
@@ -24,7 +24,9 @@ if [[ $mode == fresh ]]; then
 else
   task="You change the sprout app in apps/$app so that it meets its spec, the whole of it:
 some of the spec may be new, so check every promise and read every constraint. Keep
-what the spec doesn't mention as it is."
+what the spec doesn't mention as it is. apps/$app/specs/ says, in Lean, what each module's
+functions do, and proofs rely on it: keep every one of them true. You may rewrite a
+module's insides."
 fi
 spec() { for f in apps/$app/*.lean(N) apps/$app/constraints.md(N); do echo "=== $f ==="; cat $f; done; }
 SERVE=./serve claude -p --output-format json --setting-sources project \

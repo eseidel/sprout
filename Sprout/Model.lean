@@ -1,5 +1,7 @@
-import Sprout.Clean
-import Sprout.Trace
+module
+
+public import Sprout.Clean
+public import Sprout.Trace
 
 /-!
 # The platform's semantics, for proofs
@@ -18,6 +20,8 @@ This is a model of the platform, in Lean. A proof about it trusts that the trans
 matches the interpreter (checked by `serve --diff`) and that the interpreter matches the
 platform. It says nothing about a compiled binary.
 -/
+
+@[expose] public section
 
 namespace Sprout
 
@@ -142,6 +146,72 @@ theorem Run.screen {tr : Trace} {w : World S Q} (h : a.Run tr w) :
     rename_i items hv
     cases ha
     exact ⟨items, hv, by simp [Trace.now]⟩
+
+/-- A request in the trace that has had no reply is one the platform still holds. -/
+theorem Run.pending {tr : Trace} {w : World S Q} (h : a.Run tr w) :
+    ∀ q ∈ tr.sentTo a.server, tr.replyTo q = none →
+      ∃ id q', (id, q') ∈ w.pending ∧ q = { server := a.server, body := a.req q', id } := by
+  have sent : ∀ (w : World S Q) st qs, ∀ q ∈ (a.send w st qs).2, ∃ id q',
+      (id, q') ∈ (a.send w st qs).1.pending ∧ q = { server := a.server, body := a.req q', id } := by
+    intro w st qs q hq
+    simp only [Model.send, List.mem_map] at hq ⊢
+    obtain ⟨⟨id, q'⟩, hm, rfl⟩ := hq
+    exact ⟨id, q', List.mem_append_right _ (List.mem_map.mpr hm), rfl⟩
+  have kept : ∀ (w : World S Q) st qs x, x ∈ w.pending → x ∈ (a.send w st qs).1.pending := by
+    intro w st qs x hx; exact List.mem_append_left _ hx
+  have split : ∀ (tr : Trace) (s : Step) q, q ∈ Trace.sentTo (tr ++ [s]) a.server →
+      Trace.replyTo (tr ++ [s]) q = none →
+      (q ∈ tr.sentTo a.server ∧ tr.replyTo q = none ∧ Trace.replyTo [s] q = none) ∨ q ∈ s.sent := by
+    intro tr s q hq hr
+    simp only [Trace.replyTo, List.findSome?_append, Option.or_eq_none_iff] at hr ⊢
+    simp only [Trace.sentTo, List.flatMap_append, List.mem_append] at hq ⊢
+    rcases hq with hq | hq
+    · exact Or.inl ⟨hq, hr.1, hr.2⟩
+    · simp at hq; exact Or.inr hq.1
+  induction h with
+  | start hs =>
+    simp only [Model.start, bind, Except.bind] at hs
+    split at hs <;> try contradiction
+    split at hs <;> try contradiction
+    cases hs
+    intro q hq _
+    simp [Trace.sentTo] at hq
+    exact sent _ _ _ q hq.1
+  | tap pos _ ht ih =>
+    intro q hq hr
+    simp only [Model.tap, bind, Except.bind] at ht
+    split at ht <;> try contradiction
+    split at ht
+    · cases ht
+      rcases split _ _ _ hq hr with ⟨h1, h2, _⟩ | h
+      · exact ih q h1 h2
+      · cases h
+    · split at ht <;> try contradiction
+      split at ht <;> try contradiction
+      cases ht
+      rcases split _ _ _ hq hr with ⟨h1, h2, _⟩ | h
+      · obtain ⟨id, q', hm, e⟩ := ih q h1 h2
+        exact ⟨id, q', kept _ _ _ _ hm, e⟩
+      · exact sent _ _ _ q h
+  | answer k r _ _ ha ih =>
+    intro q hq hr
+    simp only [Model.answer, bind, Except.bind] at ha
+    split at ha <;> try contradiction
+    rename_i id₀ q₀ hk
+    split at ha <;> try contradiction
+    split at ha <;> try contradiction
+    cases ha
+    rcases split _ _ _ hq hr with ⟨h1, h2, h3⟩ | h
+    · obtain ⟨id, q', hm, e⟩ := ih q h1 h2
+      refine ⟨id, q', kept _ _ _ _ ?_, e⟩
+      rw [List.mem_eraseIdx_iff_getElem?]
+      obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hm
+      refine ⟨j, ?_, hj⟩
+      rintro rfl
+      rw [hk] at hj; cases hj
+      subst e
+      simp [Trace.replyTo] at h3
+    · exact sent _ _ _ q h
 
 /-- A promise about the screen alone that every screen `view` can draw meets is kept. -/
 theorem keeps_of_screens (p : Promise) (P : List Value → Bool)

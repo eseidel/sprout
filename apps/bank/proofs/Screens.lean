@@ -1,7 +1,7 @@
 import apps.bank.Model
 import apps.bank.Promises
 import Sprout.Model
-import Sprout.Lemmas
+import Sprout.StringLemmas
 
 /-! # Bank: proofs
 
@@ -11,9 +11,8 @@ taps anywhere and replies, in any order, each reply anything the bank's contract
 A promise is proved when its theorem `promise_<name>` is here and depends on no axioms
 beyond Lean's own (`tools/prove` checks). -/
 
-namespace Bank.Proofs
+namespace Bank.Proof.Screens
 
-set_option linter.unusedSimpArgs false
 
 open Sprout Sprout.Clean Sprout.Lemmas Promises.Bank
 
@@ -87,17 +86,17 @@ theorem calmButton_of_head {l : String} {c : Char} (h : l.toList.head? = some c)
 
 /-! ## The drawing helpers -/
 
-macro "unfold_ok" h:ident : tactic =>
+local macro "unfold_ok" h:ident : tactic =>
   `(tactic| simp only [bind_ok, pure_ok, ok_inj, chk_ok_iff, sdiv_ok_iff, smod_ok_iff,
       exists_eq_left, exists_eq_right, and_assoc, exists_and_left, exists_and_right,
       Except.pure, pure] at $h:ident)
 
 /-- Drop the facts in front of the last one in a chain of `∃`s and `∧`s. -/
-macro "dig" h:ident : tactic =>
+local macro "dig" h:ident : tactic =>
   `(tactic| repeat (first | (obtain ⟨_, $h:ident⟩ := ($h : ∃ _, _)) | (obtain ⟨_, $h:ident⟩ := ($h : _ ∧ _))))
 
 /-- Take apart a chain `∃ x, f = .ok x ∧ ∃ y, …`, keeping each fact. -/
-macro "peel" h:ident : tactic =>
+local macro "peel" h:ident : tactic =>
   `(tactic| repeat (first | (obtain ⟨_, _, $h:ident⟩ := ($h : ∃ _, _ ∧ _)) | (obtain ⟨_, $h:ident⟩ := ($h : _ ∧ _))))
 
 theorem text_width_ok {s : String} {w : Int} (h : «text_width» s = .ok w) : w = 4 * s.length - 1 := by
@@ -175,9 +174,11 @@ theorem dollars_ok {n : Int} {s : String} (h : «dollars» n = .ok s) :
 theorem balance_text_ok {l : Ledger} {s : String} (h : «balance_text» l = .ok s) :
     s = "LOADING" ∨ s = "UNKNOWN" ∨ ∃ t, s = "$" ++ t ∨ s = "-$" ++ t := by
   simp only [«balance_text»] at h
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · rw [bind_ok] at h; obtain ⟨b, -, hb⟩ := h; exact Or.inr (Or.inr (dollars_ok hb))
-  · split at h
+  · rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
+    split at h
     · simp [pure, Except.pure] at h; exact Or.inl h.symm
     · simp [pure, Except.pure] at h; exact Or.inr (Or.inl h.symm)
 
@@ -293,13 +294,18 @@ theorem calmButton_mo {t : String} (p : String) (hp : (up p).take 2 = ['M', 'O']
 
 theorem calm_move_bar {st : State} {xs : List (Item Msg)} (h : «move_bar» st = .ok xs) : Calm xs := by
   simp only [«move_bar»] at h
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
+    rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
     rw [String.append_assoc] at h
     exact calm_rounded h (calmButton_mo "MOVING " (by decide))
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
+    rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
     exact calm_rounded h (calmButton_mo "MOVED " (by decide))
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · have : "MOVE FAILED" = "MO" ++ "VE FAILED" := by decide
     rw [this] at h
@@ -315,7 +321,7 @@ theorem calm_move_bar {st : State} {xs : List (Item Msg)} (h : «move_bar» st =
 
 theorem calm_one {it : Item Msg} (h : CalmItem it) : Calm [it] := calm_cons.mpr ⟨h, calm_nil⟩
 
-macro "lit" : tactic => `(tactic| exact calmText_lit (by rfl) (by decide) (by decide))
+local macro "lit" : tactic => `(tactic| exact calmText_lit (by rfl) (by decide) (by decide))
 
 theorem calm_heading {st : State} {xs : List (Item Msg)} (h : «heading» st = .ok xs) : Calm xs := by
   simp only [«heading»] at h
@@ -333,6 +339,7 @@ theorem calm_load_failed {st : State} {xs : List (Item Msg)} (h : «load_failed�
   have base : Calm ([a, b] ++ c) := calm_append.mpr ⟨calm_cons.mpr ⟨calm_text (centered_ok ha) (by lit),
     calm_one (calm_text (centered_ok hb) (by lit))⟩,
     calm_rounded hc (calmButton_lit (c := 'T') (by rfl) (by decide) (by decide) (by decide) (by decide))⟩
+  obtain ⟨_, -, h⟩ := h
   split at h
   · rw [bind_ok] at h; obtain ⟨d, hd, h⟩ := h
     simp [pure, Except.pure] at h; subst h
@@ -376,10 +383,10 @@ theorem calmText_balance {s : String} (h : «balance_text» l = .ok s) : CalmTex
   · exact calmText_dollars e
 
 /-- One more way to prove a piece calm; each lemma below adds its own. -/
-syntax "calm_leaf" : tactic
+local syntax "calm_leaf" : tactic
 
 /-- Prove `Calm` of a list put together from calm pieces, from the facts in context. -/
-macro "calm_solve" : tactic => `(tactic| repeat' (first
+local macro "calm_solve" : tactic => `(tactic| repeat' (first
   | exact calm_nil
   | assumption
   | calm_leaf
@@ -425,8 +432,8 @@ theorem calm_route {x : Int} {st : State} {xs : List (Item Msg)} (h : «route» 
 theorem calm_swap_button {x y : Int} {xs : List (Item Msg)} (h : «swap_button» x y = .ok xs) : Calm xs := by
   simp only [«swap_button»] at h; unfold_ok h; peel h; subst h; calm_solve
 
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_route ‹_›)
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_swap_button ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_route ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_swap_button ‹_›)
 
 theorem calm_account_card {x : Int} {st : State} {a : Account} {m : Msg} {xs : List (Item Msg)}
     (h : «account_card» x st a m = .ok xs) : Calm xs := by
@@ -619,6 +626,7 @@ theorem calm_entry_row {y : Int} {e : Entry} {n : Int} {xs : List (Item Msg)}
 
 theorem calm_transactions {l : Ledger} {xs : List (Item Msg)} (h : «transactions» l = .ok xs) : Calm xs := by
   simp only [«transactions»] at h
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h <;>
   · unfold_ok h; peel h; subst h
     refine calm_loop (fun s : List (Item Msg) × Int => s.1) ‹forIn _ _ _ = _› (by calm_solve) ?_
@@ -627,8 +635,10 @@ theorem calm_transactions {l : Ledger} {xs : List (Item Msg)} (h : «transaction
 
 theorem calm_details {l : Ledger} {xs : List (Item Msg)} (h : «details» l = .ok xs) : Calm xs := by
   simp only [«details»] at h
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · unfold_ok h; peel h; subst h; calm_solve
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · unfold_ok h; peel h; subst h; calm_solve
   · exact calm_transactions h
@@ -666,7 +676,7 @@ theorem good_text {T y : Int} {s : String} {c : Color} {it : Item Msg}
     (h : ∃ x', it = .text x' y s c) (hle : T ≤ y) : Good T it := by
   obtain ⟨_, e⟩ := h; subst e; exact Or.inr hle
 
-macro "good_solve" : tactic => `(tactic| repeat' (first
+local macro "good_solve" : tactic => `(tactic| repeat' (first
   | assumption
   | (rw [allGood_append]; constructor)
   | (rw [allGood_cons]; constructor)
@@ -692,8 +702,32 @@ theorem amountOk_fine {xs : List (Item Msg)} (h : Fine xs) : amountOk (screen xs
   · exact amountOk_good hg hm
 
 /-- Split a hypothesis `f … = .ok xs` into its cases and steps. -/
-macro "crack" h:ident : tactic =>
+local macro "crack" h:ident : tactic =>
   `(tactic| (unfold_ok $h:ident; peel $h:ident; repeat' (split at $h:ident <;> (try unfold_ok $h:ident) <;> peel $h:ident)))
+
+theorem calm_send_button {st : State} {xs : List (Item Msg)} (h : «send_button» st = .ok xs) : Calm xs := by
+  simp only [«send_button»] at h
+  crack h
+  all_goals try subst h
+  all_goals first
+    | exact calm_rounded h (calmButton_mo "MOVE " (by decide))
+    | calm_solve
+
+theorem good_amount_buttons {xs : List (Item Msg)} (h : «amount_buttons» = .ok xs) : AllGood 92 xs := by
+  simp only [«amount_buttons»] at h
+  crack h
+  subst h
+  good_solve
+
+theorem fine_how_much {st : State} {a b c : List (Item Msg)} (h : «how_much» st = .ok a)
+    (hb : AllGood 92 b) (hc : Calm c) : Fine (a ++ b ++ c) := by
+  simp only [«how_much»] at h
+  crack h
+  subst h
+  refine Or.inr ⟨allGood_append.mpr ⟨allGood_append.mpr ⟨by good_solve, hb⟩, allGood_of_calm hc⟩, ?_⟩
+  with_reducible obtain ⟨x, e⟩ := centered_ok (y := 92) (s := "HOW MUCH?") ‹_›
+  subst e
+  exact ⟨x, .black, by simp⟩
 
 theorem fine_choosing {st : State} {xs : List (Item Msg)} (h : «choosing» st = .ok xs) : Fine xs := by
   simp only [«choosing»] at h
@@ -701,20 +735,19 @@ theorem fine_choosing {st : State} {xs : List (Item Msg)} (h : «choosing» st =
   all_goals try subst h
   all_goals first
     | (apply Or.inl; calm_solve; done)
-    | (refine Or.inr ⟨by good_solve, ?_⟩
-       with_reducible obtain ⟨x, e⟩ := centered_ok (y := 92) (s := "HOW MUCH?") ‹_›
-       subst e
-       exact ⟨x, .black, by simp⟩)
+    | (simp only [List.append_assoc]
+       repeat' (first | exact (by simpa only [List.append_assoc] using fine_how_much ‹_› (good_amount_buttons ‹_›) (calm_send_button ‹_›)) | refine fine_append (by calm_solve) ?_))
 
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_confirmation ‹_›)
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_heading ‹_›)
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_overview ‹_›)
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_account_card ‹_›)
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_details ‹_›)
-macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_load_failed ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_confirmation ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_heading ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_overview ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_account_card ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_details ‹_›)
+local macro_rules | `(tactic| calm_leaf) => `(tactic| with_reducible exact calm_load_failed ‹_›)
 
 theorem fine_move_page {st : State} {xs : List (Item Msg)} (h : «move_page» st = .ok xs) : Fine xs := by
   simp only [«move_page»] at h
+  rw [bind_ok] at h; obtain ⟨_, -, h⟩ := h
   split at h
   · exact Or.inl (calm_confirmation h)
   unfold_ok h; peel h
@@ -741,4 +774,4 @@ theorem fine_view {st : State} {xs : List (Item Msg)} (h : «view» st = .ok xs)
 theorem promise_amount_prompt_above_buttons : Bank.model.Keeps amountPromptAboveButtons :=
   Bank.model.keeps_of_screens _ amountOk amountOk_holds fun _ _ h => amountOk_fine (fine_view h)
 
-end Bank.Proofs
+end Bank.Proof.Screens

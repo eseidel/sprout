@@ -1,6 +1,8 @@
-import Sprout.Value
-import Sprout.Draw
-import Sprout.Eval
+module
+
+public import Sprout.Value
+public import Sprout.Draw
+public import Sprout.Eval
 
 /-!
 # Clean models: what translated programs are written against
@@ -13,6 +15,8 @@ clean model.
 
 The translation should be checked against the interpreter by testing on random taps.
 -/
+
+@[expose] public section
 
 namespace Sprout.Clean
 

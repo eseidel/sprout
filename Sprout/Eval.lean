@@ -1,4 +1,6 @@
-import Sprout.Value
+module
+
+public import Sprout.Value
 
 /-!
 # Evaluation
@@ -18,6 +20,8 @@ here is total.
   values only.
 * Integers are 32-bit; overflow and division by zero are errors.
 -/
+
+@[expose] public section
 
 namespace Sprout
 

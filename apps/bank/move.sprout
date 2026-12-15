@@ -1,17 +1,17 @@
 // The page for moving money between checking and savings.
 
 fn move_page(st: State) -> List<Draw> {
-  if st.stage == Stage.Done {
+  if stage(st.move) == Stage.Done {
     return confirmation(st);
   }
   let items = [centered(152, "MOVE MONEY", Color.Black)]
     ++ holds(116, st, Account.Checking)
     ++ holds(107, st, Account.Savings);
-  if st.stage == Stage.Choosing {
+  if stage(st.move) == Stage.Choosing {
     return items ++ choosing(st);
   }
-  items = items ++ route(12, st) ++ [centered(84, dollars(st.amount), Color.Black)];
-  if st.stage == Stage.Sending {
+  items = items ++ route(12, st) ++ [centered(84, dollars(amount(st.move)), Color.Black)];
+  if stage(st.move) == Stage.Sending {
     return items ++ [centered(94, "MOVING...", Color.Black)]
       ++ outlined(3, 3, 90, 13, "HOME", Msg.GoHome);
   }
@@ -29,9 +29,9 @@ fn confirmation(st: State) -> List<Draw> {
   }
   return [
     centered(152, "MOVE MONEY", Color.Black),
-    centered(132, "MOVED " ++ dollars(st.amount), Color.Black),
-    centered(123, "FROM " ++ account_name(st.from), Color.Black),
-    centered(114, "TO " ++ account_name(other(st.from)), Color.Black),
+    centered(132, "MOVED " ++ dollars(amount(st.move)), Color.Black),
+    centered(123, "FROM " ++ account_name(source(st.move)), Color.Black),
+    centered(114, "TO " ++ account_name(other(source(st.move))), Color.Black),
     centered(92, title, Color.Black),
   ] ++ rounded(3, 3, 90, 13, "DONE", Color.Blue, Color.White, Msg.Finish)
     ++ holds(81, st, Account.Checking)
@@ -49,11 +49,11 @@ fn holds(y: Int, st: State, a: Account) -> List<Draw> {
 // Which way the money goes: the two accounts with an arrow between them. 71 pixels wide
 // either way round.
 fn route(x: Int, st: State) -> List<Draw> {
-  let source = account_name(st.from);
-  let arrow_x = x + text_width(source) + 3;
+  let first = account_name(source(st.move));
+  let arrow_x = x + text_width(first) + 3;
   return [
-    text(x, 133, source, Color.Black),
-    text(arrow_x + 10, 133, account_name(other(st.from)), Color.Black),
+    text(x, 133, first, Color.Black),
+    text(arrow_x + 10, 133, account_name(other(source(st.move))), Color.Black),
   ] ++ right_arrow(arrow_x, 135, 7, Color.Black);
 }
 
@@ -91,24 +91,37 @@ fn choosing(st: State) -> List<Draw> {
   if out_of_date(st) {
     items = items ++ [centered(99, "BALANCES OUT OF DATE", Color.Red)];
   }
-  if most_movable(st) == 0 {
-    return items ++ [centered(84, account_name(st.from) ++ " IS EMPTY", Color.Red)];
+  if most_movable(held(st, source(st.move))) == 0 {
+    return items ++ [centered(84, account_name(source(st.move)) ++ " IS EMPTY", Color.Red)];
   }
-  items = items ++ [
+  return items ++ how_much(st) ++ amount_buttons() ++ send_button(st);
+}
+
+fn how_much(st: State) -> List<Draw> {
+  return [
     centered(92, "HOW MUCH?", Color.Black),
-    centered(83, dollars(st.amount), Color.Black),
-  ] ++ rounded(3, 63, 28, 13, "+1", Color.Blue, Color.White, Msg.Add1)
+    centered(83, dollars(amount(st.move)), Color.Black),
+  ];
+}
+
+fn amount_buttons() -> List<Draw> {
+  return rounded(3, 63, 28, 13, "+1", Color.Blue, Color.White, Msg.Add1)
     ++ rounded(34, 63, 28, 13, "+10", Color.Blue, Color.White, Msg.Add10)
     ++ rounded(65, 63, 28, 13, "+100", Color.Blue, Color.White, Msg.Add100)
     ++ rounded(3, 47, 28, 13, "+1000", Color.Blue, Color.White, Msg.Add1000)
     ++ outlined(34, 47, 28, 13, "ALL", Msg.All)
     ++ outlined(65, 47, 28, 13, "CLEAR", Msg.Clear);
-  if can_send(st) {
-    return items ++ rounded(3, 21, 90, 13, "MOVE " ++ dollars(st.amount),
+}
+
+// Or why not.
+fn send_button(st: State) -> List<Draw> {
+  let holds = held(st, source(st.move));
+  if can_send(st.move, holds) {
+    return rounded(3, 21, 90, 13, "MOVE " ++ dollars(amount(st.move)),
       Color.Green, Color.Black, Msg.Send);
   }
-  if st.amount > most_movable(st) {
-    return items ++ [centered(25, account_name(st.from) ++ " HOLDS LESS", Color.Red)];
+  if amount(st.move) > most_movable(holds) {
+    return [centered(25, account_name(source(st.move)) ++ " HOLDS LESS", Color.Red)];
   }
-  return items;
+  return [];
 }

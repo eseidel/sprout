@@ -1,13 +1,11 @@
 #!/bin/zsh
-# Prove an app's promises: theorems, in Lean, over every trace the app can produce.
+# Check an app's proofs (//:APP_gate): the translation against the interpreter on random
+# runs, then every function spec in apps/APP/specs and every promise in apps/APP/proved.txt
+# (a promise and the file in apps/APP/proofs that proves it). The build states each theorem
+# and the proof only fills it in (tools/lean/gate.py).
 #
-# Bazel (//:APP_proofs) translates the app's current code to Lean, checks the translation
-# against the interpreter on random runs, builds apps/APP/Proofs.lean against it, and asks
-# Lean what each `promise_<name>` relies on (tools/lean/proved.py). apps/APP/proved.txt
-# lists what has been proved. It only grows: a promise on it that is no longer proved
-# fails the build. Newly proved promises are added to it here.
-#
-# Report: out/proofs.txt.
+# Report: out/proofs.txt, and out/promises.json for the window: what checking each promise
+# found, with the proved ones marked.
 #
 #     tools/prove APP
 set -e
@@ -15,6 +13,19 @@ cd "${0:A:h}/.."
 app=$1
 [[ -n $app ]] || { echo "usage: tools/prove APP" >&2; exit 2; }
 mkdir -p out
-bazel build //:${app}_proofs 2>out/prove.log || { grep -v "^Analyz\|^Load\|^\[\|^INFO" out/prove.log | head -60 >&2; exit 1; }
-cat bazel-bin/${app}_proofs.txt | tee out/proofs.txt
-sed -n 's/^✓ //p' out/proofs.txt > apps/$app/proved.txt
+bazel build //:${app}_gate 2>out/prove.log || { grep -v "^Analyz\|^Load\|^\[\|^INFO" out/prove.log | head -60 >&2; exit 1; }
+cat bazel-bin/${app}_gate.txt | tee out/proofs.txt
+
+bazel build //:serve 2>>out/prove.log
+bazel-bin/serve --check apps/$app --limit 10000 > out/check.txt
+python3 - <<'PY'
+import json
+proved = {l[2:].strip() for l in open('out/proofs.txt') if l.startswith('✓')}
+ps = json.load(open('out/promises.json'))
+for p in ps:
+    if p['fn'] in proved:
+        if p['status'] == 'broken':
+            raise SystemExit(f"prove: {p['fn']} is proved, but checking it found a run that breaks it")
+        p['status'] = 'proved'
+json.dump(ps, open('out/promises.json', 'w'), ensure_ascii=False)
+PY

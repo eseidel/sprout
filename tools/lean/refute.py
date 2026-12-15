@@ -41,7 +41,7 @@ def theorem(n, evs):
             f'theorem refuted_{n} : ¬ {ns}.model.Keeps {camel[n]} :=\n'
             f'  {ns}.model.not_keeps (evs := [\n    {body}]) (by decide)\n')
 
-head = (f'import apps.{app}.Proofs\n\nnamespace {ns}.Refuted\n'
+head = (f'import apps.{app}.Model\nimport apps.{app}.Promises\n\nnamespace {ns}.Refuted\n'
         f'open Sprout Promises.{ns}\n\n')
 
 MEMORY_GB = 8
@@ -71,7 +71,8 @@ ok = {n: w is None for n, w in why.items()}
 proved = [n for n in sorted(runs) if ok[n]]
 compiled = [n for n in sorted(runs) if not ok[n]]
 with open(theorems, 'w') as f:
-    f.write(f'''import apps.{app}.Proofs
+    f.write(f'''import apps.{app}.Model
+import apps.{app}.Promises
 
 /-! # {ns}: promises the app breaks
 

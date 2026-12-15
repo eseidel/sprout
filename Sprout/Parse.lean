@@ -117,7 +117,7 @@ def ident : P String := do
   | .ident s => return s
   | t => fail s!"expected a name, got {t.describe}"
 
-def keywords : List String := ["uses", "for", "in", "screen", "promise", "fn", "let", "if", "else", "return", "struct", "enum", "inout",
+def keywords : List String := ["uses", "module", "import", "pub", "for", "in", "screen", "promise", "fn", "let", "if", "else", "return", "struct", "enum", "inout",
   "true", "false"]
 
 def isUpper (s : String) : Bool := s.front.isUpper
@@ -305,13 +305,30 @@ def parseFn : P Fn := do
   let params ← commaList ")" parseParam
   let ret ← do if ← accept "->" then parseTy else pure Ty.unit
   let body ← parseBlock
-  return ⟨name, params, ret, body⟩
+  return { name, params, ret, body }
 
 def parseProgram : P Program := do
   let mut prog : Program := {}
+  let mut mod := ""
+  let mut imports : List String := []
   repeat
+    let mut isPub := false
+    if (← peek) == some (.ident "pub") then
+      advance
+      isPub := true
+      unless (← peek) == some (.ident "fn") || (← peek) == some (.ident "struct") do
+        fail "pub goes before fn or struct (enums are always public)"
     match ← peek with
     | none => break
+    | some (.ident "module") =>
+      advance
+      unless mod == "" do fail "a file is one module"
+      mod ← ident
+      expect ";"
+    | some (.ident "import") =>
+      advance
+      imports := imports ++ [← ident]
+      expect ";"
     | some (.ident "struct") =>
       advance
       let name ← ident
@@ -320,15 +337,15 @@ def parseProgram : P Program := do
         let f ← ident
         expect ":"
         return (f, ← parseTy)
-      prog := { prog with structs := prog.structs ++ [⟨name, fields⟩] }
+      prog := { prog with structs := prog.structs ++ [{ name, fields, isPub }] }
     | some (.ident "enum") =>
       advance
       let name ← ident
       expect "{"
       let cases ← commaList "}" ident
-      prog := { prog with enums := prog.enums ++ [⟨name, cases⟩] }
+      prog := { prog with enums := prog.enums ++ [{ name, cases }] }
     | some (.ident "fn") =>
-      prog := { prog with fns := prog.fns ++ [← parseFn] }
+      prog := { prog with fns := prog.fns ++ [{ ← parseFn with isPub }] }
     | some (.ident "uses") =>
       advance
       let s ← ident
@@ -346,8 +363,12 @@ def parseProgram : P Program := do
       prog := { prog with screen := some (w, h) }
     | some (.ident "promise") =>
       fail "promises aren't written in Sprout: they are Lean predicates over the app's trace, in apps/<app>/Promises.lean (see Sprout/Trace.lean)"
-    | some t => fail s!"expected uses, screen, struct, enum or fn, got {t.describe}"
-  return prog
+    | some t => fail s!"expected module, import, uses, screen, struct, enum or fn, got {t.describe}"
+  return { prog with
+    structs := prog.structs.map ({ · with mod })
+    enums := prog.enums.map ({ · with mod })
+    fns := prog.fns.map ({ · with mod })
+    modules := [(mod, imports)] }
 
 def parse (src : String) : Except String Program := do
   let toks ← tokenize src

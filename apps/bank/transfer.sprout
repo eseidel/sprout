@@ -1,0 +1,119 @@
+// Choosing a move, and where it has got to. Nothing but `send` puts one under way, and
+// nothing but `answered` settles it. See apps/bank/specs/Transfer.lean.
+//
+// `held` is always what the account it comes from holds: 0 unless both balances are known.
+
+module transfer;
+import ledger;
+
+// Where the current transfer is. At most one is under way at a time.
+enum Stage { Choosing, Sending, Done, Refused }
+
+struct Transfer { stage: Stage, from: Account, amount: Int }
+
+pub fn no_transfer() -> Transfer {
+  return Transfer { stage: Stage.Choosing, from: Account.Checking, amount: 0 };
+}
+
+pub fn stage(t: Transfer) -> Stage {
+  return t.stage;
+}
+
+pub fn source(t: Transfer) -> Account {
+  return t.from;
+}
+
+pub fn amount(t: Transfer) -> Int {
+  return t.amount;
+}
+
+pub fn other(a: Account) -> Account {
+  if a == Account.Checking {
+    return Account.Savings;
+  }
+  return Account.Checking;
+}
+
+// Never more than the account holds.
+pub fn most_movable(held: Int) -> Int {
+  return max(0, min(held, biggest()));
+}
+
+pub fn can_send(t: Transfer, held: Int) -> Bool {
+  return t.stage == Stage.Choosing && t.amount > 0 && t.amount <= most_movable(held);
+}
+
+// The move page opens: a new move starts from the account that is shown.
+pub fn opened(t: Transfer, shown: Account) -> Transfer {
+  let next = t;
+  if t.stage == Stage.Choosing {
+    next.from = shown;
+    next.amount = 0;
+  }
+  return next;
+}
+
+// Back to choosing, unless a move is still under way.
+pub fn again(t: Transfer) -> Transfer {
+  let next = t;
+  if t.stage != Stage.Sending {
+    next.stage = Stage.Choosing;
+  }
+  return next;
+}
+
+pub fn finished(t: Transfer) -> Transfer {
+  let next = again(t);
+  if next.stage == Stage.Choosing {
+    next.amount = 0;
+  }
+  return next;
+}
+
+// The other way round. `held` is what the new source holds.
+pub fn swapped(t: Transfer, held: Int) -> Transfer {
+  let next = t;
+  next.from = other(t.from);
+  next.amount = min(t.amount, most_movable(held));
+  return next;
+}
+
+pub fn with_more(t: Transfer, more: Int, held: Int) -> Transfer {
+  let next = t;
+  next.amount = min(t.amount + more, most_movable(held));
+  return next;
+}
+
+pub fn with_all(t: Transfer, held: Int) -> Transfer {
+  let next = t;
+  next.amount = most_movable(held);
+  return next;
+}
+
+pub fn with_none(t: Transfer) -> Transfer {
+  let next = t;
+  next.amount = 0;
+  return next;
+}
+
+// Under way: the app sends `order` with it.
+pub fn sent(t: Transfer) -> Transfer {
+  let next = t;
+  next.stage = Stage.Sending;
+  return next;
+}
+
+// What to ask the bank for.
+pub fn order(t: Transfer) -> BankRequest {
+  return BankRequest {
+    kind: Kind.Transfer, account: t.from, to: other(t.from), amount: t.amount, since: 0 };
+}
+
+pub fn answered(t: Transfer, ok: Bool) -> Transfer {
+  let next = t;
+  next.stage = Stage.Refused;
+  if ok {
+    next.stage = Stage.Done;
+  }
+  return next;
+}

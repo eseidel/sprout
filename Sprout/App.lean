@@ -1,5 +1,7 @@
-import Sprout.Eval
-import Sprout.Draw
+module
+
+public import Sprout.Eval
+public import Sprout.Draw
 
 /-!
 # Apps
@@ -17,6 +19,8 @@ An app is a program with:
 The platform keeps the state between taps and routes each tap to the topmost button
 under it (`hit`). A tap on no button changes nothing.
 -/
+
+@[expose] public section
 
 namespace Sprout
 

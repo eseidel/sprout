@@ -26,6 +26,13 @@ def loadApp (dir : FilePath) : IO (Except String Program) := do
       let sdir := dir / ".." / ".." / "servers" / s
       unless ← sdir.isDir do return .error s!"uses {s}, but there is no servers/{s}"
       match ← loadDir sdir {} with
-      | .ok sp => prog := prog.append { sp with uses := [] }
+      | .ok sp => prog := prog.append { sp with
+          uses := []
+          modules := [(s, [])]
+          structs := sp.structs.map ({ · with mod := s, isPub := true })
+          enums := sp.enums.map ({ · with mod := s })
+          fns := sp.fns.map ({ · with mod := s, isPub := true }) }
       | .error e => return .error s!"servers/{s}/{e}"
+    for m in "" :: app.modules.map (·.1) do
+      if let .error e := Emit.checkModule prog m then return .error e
     return .ok prog

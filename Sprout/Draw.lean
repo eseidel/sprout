@@ -1,5 +1,7 @@
-import Sprout.Value
-import Sprout.Syntax
+module
+
+public import Sprout.Value
+public import Sprout.Syntax
 
 /-!
 # What a display list shows
@@ -11,6 +13,8 @@ character; lower case draws as upper case.
 
 `hit` is where a tap goes: the action of the topmost button under it.
 -/
+
+@[expose] public section
 
 namespace Sprout
 

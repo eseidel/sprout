@@ -1,4 +1,6 @@
-import Sprout.App
+module
+
+public import Sprout.App
 
 /-!
 # Promises: what the app does, over everything that has happened
@@ -24,6 +26,8 @@ everything before it.
 Promises written with `Bool` are checkable: the checker evaluates them on the traces it
 explores, which refutes a broken one in seconds. A proof covers every trace.
 -/
+
+@[expose] public section
 
 namespace Sprout
 

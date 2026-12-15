@@ -14,9 +14,13 @@ which kills it at its limit and keeps all of them together under one budget for 
 - Proofs: `tools/prove bank`. Counterexamples: `tools/refute bank`.
 - Try something out (`#eval`, a proof in progress): write `scratch/NAME.lean`, then
   `tools/try scratch/NAME.lean`.
-- A new module goes in `MODULES` in `BUILD.bazel`, with what it imports.
+- A new Lean file goes in `MODULES` in `BUILD.bazel`, with what it imports, and in `SEALED`
+  if it starts with `module`. A new sprout module also goes in `BANK_MODULES` and `BANK_UNITS`.
+- A proof that times out usually means the function is too long: split the function.
+- Specs (`apps/*/specs`) and promises may be added to, never weakened to get a proof through.
 - "capped: lean used more than 4 GB" means the proof is too expensive: split it into lemmas
   or avoid having the kernel evaluate so much. `gb` on a target can go up to 8 if it must.
 - Don't change `BUDGET_GB` in `tools/lean/capped`.
 
-`apps/bank/Model.lean` is generated (`//:bank_model`); read it in `bazel-bin/apps/bank/`.
+`apps/bank/Model.lean`, `apps/bank/M/` and `apps/bank/proved/` are generated; read them in
+`bazel-bin/apps/bank/`.

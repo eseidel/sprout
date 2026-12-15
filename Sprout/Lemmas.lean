@@ -1,5 +1,7 @@
-import Sprout.Clean
-import Sprout.Trace
+module
+
+public import Sprout.Clean
+public import Sprout.Trace
 
 /-!
 # Lemmas for proofs about translated apps
@@ -9,6 +11,8 @@ them apart: a block that succeeded had every step succeed (`bind_ok`), checked a
 that succeeded stayed in range (`chk_ok_iff`), and a loop that succeeded kept whatever
 each pass keeps (`forIn_inv`). Strings are reasoned about through their characters.
 -/
+
+@[expose] public section
 
 namespace Sprout.Lemmas
 
@@ -64,54 +68,40 @@ theorem forIn_inv {α σ ε : Type} (P : σ → Prop) :
     | yield b =>
       exact forIn_inv P xs b f r this (fun y hy => hs y (List.mem_cons_of_mem _ hy)) hr
 
-/-! ## Strings, through their characters -/
+/-- A loop that gets through `xs` ends with what holds after all of it (`P`), where each
+pass extends what holds so far; one that stops early ends with `Q`. -/
+theorem forIn_prefix {α σ ε : Type} (P : List α → σ → Prop) (Q : σ → Prop)
+    {f : α → σ → Except ε (ForInStep σ)}
+    (hstep : ∀ pre x s t, P pre s → f x s = .ok t →
+      match t with | .yield b => P (pre ++ [x]) b | .done b => Q b) :
+    ∀ (xs pre : List α) (init r : σ), P pre init → forIn xs init f = .ok r →
+      P (pre ++ xs) r ∨ Q r
+  | [], pre, init, r, h0, h => by
+    simp [pure, Except.pure] at h; subst h; simpa using Or.inl h0
+  | x :: xs, pre, init, r, h0, h => by
+    rw [List.forIn_cons] at h
+    rcases bind_ok.mp h with ⟨t, ht, hr⟩
+    have hs := hstep pre x init t h0 ht
+    cases t with
+    | done b => simp [pure, Except.pure] at hr; subst hr; exact Or.inr hs
+    | yield b => simpa using forIn_prefix P Q hstep xs (pre ++ [x]) b r hs hr
 
-/-- A string in capitals, as characters. -/
-def up (s : String) : List Char := s.toList.map Char.toUpper
-
-theorem toUpper_toList (s : String) : s.toUpper.toList = up s := by
-  simp [String.toUpper, String.toList_map, up]
-
-theorem toUpper_ne_of_head {s t : String} {c d : Char} (hs : s.toList.head? = some c)
-    (ht : t.toList.head? = some d) (h : c.toUpper ≠ d) (hd : d.toUpper = d) : s.toUpper ≠ t := by
-  intro e
-  have := congrArg (fun u => (String.toList u).head?) e
-  simp only [toUpper_toList, up, List.head?_map, hs, ht, Option.map_some] at this
-  cases this
-  exact h rfl
-
-theorem not_startsWith_of_head {s p : String} {c d : Char} (hs : s.toList.head? = some c)
-    (hp : p.toList.head? = some d) (h : c.toUpper ≠ d) : s.toUpper.startsWith p = false := by
-  rw [String.startsWith_string_eq_false_iff, toUpper_toList]
-  intro ⟨t, ht⟩
-  have := congrArg List.head? ht
-  cases hpl : p.toList with
-  | nil => simp [hpl] at hp
-  | cons a as =>
-    rw [hpl] at hp this
-    simp at hp this
-    simp only [up, List.head?_map, hs, Option.map_some] at this
-    cases this
-    exact h hp
-
-theorem head_append {s t : String} {c : Char} (h : s.toList.head? = some c) :
-    (s ++ t).toList.head? = some c := by
-  rw [String.toList_append]
-  cases hs : s.toList with
-  | nil => simp [hs] at h
-  | cons a as => simp [hs] at h ⊢; exact h
-
-theorem head_toString_int (n : Int) :
-    ∃ c, (toString n).toList.head? = some c ∧ (c.isDigit ∨ c = '-') := by
-  cases n with
-  | ofNat k =>
-    have hne := Nat.toDigits_ne_nil (n := k) (b := 10)
-    cases hd : Nat.toDigits 10 k with
-    | nil => exact absurd hd hne
-    | cons a as =>
-      refine ⟨a, ?_, Or.inl ?_⟩
-      · simp [toString, Int.repr, Nat.toList_repr, hd]
-      · exact Nat.isDigit_of_mem_toDigits (by decide) (by decide) (hd ▸ List.mem_cons_self)
-  | negSucc k => exact ⟨'-', by simp [toString, Int.repr, String.toList_append], Or.inr rfl⟩
+/-- A loop over `xs ++ [x]` whose body never stops early is the loop over `xs`, then `x`. -/
+theorem forIn_snoc {α σ ε : Type} {f : α → σ → Except ε (ForInStep σ)}
+    (hf : ∀ x s t, f x s = .ok t → ∃ b, t = .yield b) (x : α) :
+    ∀ (xs : List α) (init r : σ), forIn (xs ++ [x]) init f = .ok r →
+      ∃ m, forIn xs init f = .ok m ∧ f x m = .ok (.yield r)
+  | [], init, r, h => by
+    rw [List.nil_append, List.forIn_cons] at h
+    rcases bind_ok.mp h with ⟨t, ht, hr⟩
+    obtain ⟨b, rfl⟩ := hf _ _ _ ht
+    simp [pure, Except.pure] at hr; subst hr
+    exact ⟨init, by simp [pure, Except.pure], ht⟩
+  | y :: ys, init, r, h => by
+    rw [List.cons_append, List.forIn_cons] at h
+    rcases bind_ok.mp h with ⟨t, ht, hr⟩
+    obtain ⟨b, rfl⟩ := hf _ _ _ ht
+    obtain ⟨m, hm, hx⟩ := forIn_snoc hf x ys b r hr
+    exact ⟨m, by rw [List.forIn_cons]; exact bind_ok.mpr ⟨_, ht, hm⟩, hx⟩
 
 end Sprout.Lemmas

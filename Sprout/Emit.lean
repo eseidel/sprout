@@ -266,35 +266,75 @@ partial def valueOf (c : Ctx) (t : Ty) (x : String) : String :=
 
 def capType (s : String) : String := String.ofList (s.toList.modifyHead Char.toUpper)
 
-/-- The whole program. `server` is the one server the app uses, if any. -/
-def program (p : Program) (ns : String) : Except String String := do
-  let action := match p.findFn "update" with
-    | some f => match f.params with
-      | _ :: m :: _ => tyStr { prog := p, action := "Unit" } m.ty
-      | _ => "Unit"
-    | none => "Unit"
-  let c : Ctx := { prog := p, action }
-  let enums := p.enums.map fun e =>
+/-- The most statements a function may have. A longer one is hard to prove anything about. -/
+def maxStmts : Nat := 24
+
+partial def countStmts : List Stmt → Nat
+  | [] => 0
+  | .if_ _ t f :: rest => 1 + countStmts t + countStmts f + countStmts rest
+  | .for_ _ _ b :: rest => 1 + countStmts b + countStmts rest
+  | _ :: rest => 1 + countStmts rest
+
+def actionOf (p : Program) : String :=
+  match p.findFn "update" with
+  | some f => match f.params with
+    | _ :: m :: _ => tyStr { prog := p, action := "Unit" } m.ty
+    | _ => "Unit"
+  | none => "Unit"
+
+/-- A module's imports, directly or through another. -/
+partial def importsOf (p : Program) (m : String) : List String :=
+  let direct := (p.modules.filter (·.1 == m)).flatMap (·.2) ++ (if p.uses.contains m then [] else p.uses)
+  (direct ++ direct.flatMap (importsOf p)).eraseDups
+
+/-- What module `m` may not do: call another module's private functions, or call into a
+module it doesn't import, or have a function that is too long. (Lean itself refuses the
+rest: naming another module's hidden fields.) -/
+def checkModule (p : Program) (m : String) : Except String Unit := do
+  for f in p.fns.filter (·.mod == m) do
+    unless p.uses.contains m || countStmts f.body ≤ maxStmts do
+      throw s!"{f.name} has {countStmts f.body} statements, and a function may have {maxStmts}: split it up"
+    for g in (f.body.flatMap stmtCalls).eraseDups do
+      if let some gf := p.findFn g then
+        unless gf.mod == m do
+          unless m == "" || (importsOf p m).contains gf.mod do
+            throw s!"{f.name} calls {g}, but module {m} doesn't import {gf.mod}"
+          unless gf.isPub || gf.mod == "" do
+            throw s!"{f.name} calls {g}, which is private to module {gf.mod}"
+          if gf.mod == "" then throw s!"{f.name} calls {g}, but modules can't call the app"
+
+/-- One module of the app as a Lean module, `<root>.<Module>`. Its functions' bodies and its
+hidden structs' fields stay inside it: whoever imports it sees signatures, and can prove
+things only from what is proved about them. The servers' contracts, and the app around the
+modules (`""`), are open. -/
+def moduleFile (p : Program) (ns root m : String) : Except String String := do
+  checkModule p m
+  let isOpen := m == "" || p.uses.contains m
+  let c : Ctx := { prog := p, action := actionOf p }
+  let enums := (p.enums.filter (·.mod == m)).map fun e =>
     s!"inductive {e.name} where\n" ++ String.join (e.cases.map (s!"  | {·}\n")) ++
       "  deriving DecidableEq, Repr, Inhabited\n\n" ++
       s!"def {e.name}.toValue : {e.name} → Value\n" ++
       String.join (e.cases.map fun k => s!"  | .{k} => .tag \"{e.name}\" \"{k}\"\n")
-  let structs := (structOrder p).map fun s =>
-    s!"structure {s.name} where\n" ++
-      String.join (s.fields.map fun (f, t) => s!"  {q f} : {tyStr c t}\n") ++
-      "  deriving DecidableEq, Repr, Inhabited\n\n" ++
-      s!"def {s.name}.toValue (x : {s.name}) : Value :=\n  .record \"{s.name}\" [" ++
+  let structs := ((structOrder p).filter (·.mod == m)).map fun s =>
+    let hide := !(s.isPub || isOpen)
+    let toValue := s!"def {s.name}.toValue (x : {s.name}) : Value :=\n  .record \"{s.name}\" [" ++
       ", ".intercalate (s.fields.map fun (f, t) => s!"(\"{f}\", {valueOf c t s!"x.{q f}"})") ++ "]\n"
-  let ctx := if p.uses.isEmpty then [] else [
+    (s.isPub || isOpen, s!"structure {s.name} where\n" ++ (if hide then "  private mk ::\n" else "") ++
+      String.join (s.fields.map fun (f, t) => s!"  {if hide then "private " else ""}{q f} : {tyStr c t}\n") ++
+      "  deriving DecidableEq, Repr, Inhabited\n\n" ++ toValue)
+  let ctx := if m != "" || p.uses.isEmpty then [] else [
     "structure Ctx where\n" ++ String.join (p.uses.map fun s => s!"  {q s} : List {capType s}Request\n") ++
       "  deriving DecidableEq, Repr, Inhabited\n"]
-  let fns ← (order p p.fns).mapM (fnDef c)
-  let model ← match p.uses with
-    | [s] =>
+  let fns ← ((order p p.fns).filter (·.mod == m)).mapM fun f => do
+    let d ← fnDef c f
+    pure (if f.isPub || isOpen then d else "private " ++ d)
+  let model := match m, p.uses with
+    | "", [s] =>
       let req := s!"{capType s}Request"
       let rep := s!"{capType s}Reply"
-      pure [s!"/-- The app, for the platform's semantics (`Sprout.Model`). -/
-def model : Model State {action} {req} {rep} where
+      [s!"/-- The app, for the platform's semantics (`Sprout.Model`). -/
+def model : Model State {c.action} {req} {rep} where
   server := \"{s}\"
   init := do
     let (st, ctx) ← «init» ⟨[]⟩
@@ -307,14 +347,21 @@ def model : Model State {action} {req} {rep} where
     let (st, ctx) ← «on_{s}» st r a ⟨[]⟩
     pure (st, ctx.{q s})
   allows := «{s}_allows»
-  msg := {action}.toValue
+  msg := {c.action}.toValue
   req := {req}.toValue
   rep := {rep}.toValue
 "]
-    | _ => pure []
-  pure <| s!"-- Generated from .sprout source by Sprout.Emit. Do not edit.\nimport Sprout.Model\n\n" ++
-    s!"namespace {ns}\nopen Sprout Sprout.Clean\n\nset_option linter.unusedVariables false\n\n" ++
-    "\n".intercalate (enums ++ structs ++ ctx ++ fns ++ model) ++
-    s!"\nend {ns}\n"
+    | _, _ => []
+  let imports := if m == "" then (p.modules.map (·.1)).filter (· != "") |>.eraseDups else importsOf p m
+  let section_ (o : Bool) (parts : List String) : String :=
+    if parts.isEmpty then "" else
+      s!"{if o then "@[expose] " else ""}public section\n\n" ++ "\n".intercalate parts ++ "\nend\n\n"
+  pure <| "module\n-- Generated from .sprout source by Sprout.Emit. Do not edit.\npublic import Sprout.Model\n" ++
+    String.join (imports.map fun i => s!"public import {root}.{capType i}\n") ++
+    s!"\nnamespace {ns}\nopen Sprout Sprout.Clean\n\nset_option linter.unusedVariables false\n\n" ++
+    section_ true (enums ++ (structs.filter (·.1)).map (·.2) ++ ctx) ++
+    section_ false ((structs.filter (!·.1)).map (·.2)) ++
+    section_ isOpen (fns ++ model) ++
+    s!"end {ns}\n"
 
 end Sprout.Emit

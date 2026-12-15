@@ -47,8 +47,8 @@ internal state.
   break it) or holding in every state explored. It takes seconds.
 - `tools/promise APP "ENGLISH"` has an agent (Claude Code) write an English promise into
   the app's promises file, then checks it.
-- `tools/prove APP` is the slow step: it builds the app's Lean proofs and marks each
-  promise with a theorem `promise_<name>` as proved for every trace.
+- `tools/prove APP` checks the app's Lean proofs and marks each promise that is proved for
+  every trace.
 
 The window shows the promises. Type one in English to check it, press **Show me** to watch a
 broken one break, and press **Prove** to run the proofs.
@@ -59,8 +59,16 @@ An app is translated into plain Lean functions (`Sprout/Emit.lean`). `Sprout/Mod
 what the platform does with them: any tap, anywhere, and any reply the server's contract
 allows, in any order. A proof covers every such run, unlike `--check`, which explores some.
 
-- `apps/<app>/Proofs.lean` holds the theorems, and `proved.txt` lists the promises proved so
-  far, which may only grow. Most of Bank's promises are not proved yet.
+- `apps/<app>/specs/<Module>.lean` says what each module's functions do. Proofs outside the
+  module see only that: the build hides the code, so a module's insides can change without
+  touching any proof but its own.
+- `apps/<app>/proofs/` holds the proofs: one file per module, `App.lean` for promises
+  proved from the modules' specs, and `Screens.lean` for promises about what is drawn.
+- `apps/<app>/proved.txt` lists the promises proved, each with its proof file. Most of
+  Bank's are not proved yet.
+- The build writes the statement of every theorem from the specs and promises, and a proof
+  file only fills it in. It refuses `sorry`, axioms and anything else that could make a
+  statement mean something different (`tools/lean/gate.py`).
 - `tools/refute APP` goes the other way: it finds runs that break promises, and has Lean
   confirm each one it can.
 

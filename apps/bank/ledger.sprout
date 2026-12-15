@@ -1,0 +1,266 @@
+// One account's money: what the bank last said it holds, and the moves made since.
+// Other modules can't see inside a Ledger; they use the `pub` functions here, and proofs
+// about them know only what apps/bank/specs/Ledger.lean says.
+
+module ledger;
+
+// Failed: the bank did not answer, or its history can't be used.
+enum Status { Loading, Ready, Failed }
+// Whether the bank will tell us when the account next changes.
+enum Feed { Live, Stopped }
+
+// One line of an account's history. Days count up from when the account opened. `moved`
+// marks transfers made in this app.
+pub struct Entry { day: Int, amount: Int, moved: Bool }
+
+// A transfer made in this app: its change to this account, its day, and how many of that
+// day's entries came before it. `found` is whether the bank's latest history has it.
+struct Moved { amount: Int, day: Int, after: Int, found: Bool }
+
+// `entries` is sorted by day, oldest first, and `opening` is the balance before them.
+// `today` and `version` are from the bank's latest history, and `seen` is how many
+// entries it had. `moves` is every transfer made in this app, oldest first.
+struct Ledger {
+  status: Status, feed: Feed, today: Int, version: Int, opening: Int, entries: List<Entry>,
+  seen: Int, moves: List<Moved>,
+}
+
+// Looking at one
+
+pub fn status(l: Ledger) -> Status {
+  return l.status;
+}
+
+pub fn ledger_day(l: Ledger) -> Int {
+  return l.today;
+}
+
+pub fn ledger_version(l: Ledger) -> Int {
+  return l.version;
+}
+
+pub fn opening(l: Ledger) -> Int {
+  return l.opening;
+}
+
+pub fn entries(l: Ledger) -> List<Entry> {
+  return l.entries;
+}
+
+pub fn balance(l: Ledger) -> Int {
+  let total = l.opening;
+  for e in l.entries {
+    total = total + e.amount;
+  }
+  return total;
+}
+
+// There is a balance, but the bank won't tell us when it changes.
+pub fn stopped(l: Ledger) -> Bool {
+  return l.status == Status.Ready && l.feed == Feed.Stopped;
+}
+
+// The bank has stopped, or been stopped, telling us of changes.
+pub fn paused(l: Ledger) -> Bool {
+  return l.feed == Feed.Stopped;
+}
+
+// The first of the 30 days that end on `day`.
+pub fn window_start(day: Int) -> Int {
+  return day - 29;
+}
+
+// `l` with its 30 days ending on `day`: older entries become part of the opening balance.
+pub fn as_of(l: Ledger, day: Int) -> Ledger {
+  let out = l;
+  out.today = day;
+  out.entries = [];
+  for e in l.entries {
+    if e.day < window_start(day) {
+      out.opening = out.opening + e.amount;
+    } else {
+      out.entries = out.entries ++ [e];
+    }
+  }
+  return out;
+}
+
+// Two accounts' 30 days together, both ending on the same day.
+pub fn together(a: Ledger, b: Ledger) -> Ledger {
+  let l = a;
+  l.opening = l.opening + b.opening;
+  for e in b.entries {
+    l.entries = insert(l.entries, e);
+  }
+  return l;
+}
+
+// Changing one
+
+pub fn no_ledger(s: Status) -> Ledger {
+  return Ledger {
+    status: s, feed: Feed.Live, today: 0, version: 0, opening: 0, entries: [], seen: 0,
+    moves: [],
+  };
+}
+
+// Being asked for again, after a failure.
+pub fn reloading(l: Ledger) -> Ledger {
+  return blank(l, Status.Loading);
+}
+
+// Its updates are about to be asked for again.
+pub fn resumed(l: Ledger) -> Ledger {
+  let out = l;
+  out.feed = Feed.Live;
+  return out;
+}
+
+// `old` after the bank's `reply` to a History or a Watch. A failed Watch keeps the balance
+// we have, with its updates stopped. (It isn't retried by itself, or a bank that always
+// fails would be asked without end.) A history that comes while a transfer is under way
+// (`moving`) may or may not include it, so neither it nor the balance we have is right:
+// the account is loading, to be asked for again when the transfer is settled.
+pub fn received(old: Ledger, kind: Kind, reply: BankReply, moving: Bool) -> Ledger {
+  let l = old;
+  if old.status == Status.Ready && !reply.ok && kind == Kind.Watch {
+    l.feed = Feed.Stopped;
+    return l;
+  }
+  if old.status == Status.Ready && reply.ok && moving {
+    l.feed = Feed.Stopped;
+    l.status = Status.Loading;
+    return l;
+  }
+  return read_history(old, reply);
+}
+
+// `l` with a transfer the bank has made. The bank's next history replaces this entry with
+// its own.
+pub fn record(l: Ledger, day: Int, amount: Int) -> Ledger {
+  let out = l;
+  out.moves = l.moves ++ [Moved {
+    amount: amount, day: day, after: count_on(l.entries, day), found: false }];
+  out.entries = l.entries ++ [Entry { day: day, amount: amount, moved: true }];
+  return out;
+}
+
+// `l` without its history.
+fn blank(l: Ledger, s: Status) -> Ledger {
+  let out = no_ledger(s);
+  out.moves = l.moves;
+  return out;
+}
+
+fn count_on(entries: List<Entry>, day: Int) -> Int {
+  let n = 0;
+  for e in entries {
+    if e.day == day {
+      n = n + 1;
+    }
+  }
+  return n;
+}
+
+// Reading the bank's history
+
+// Amounts and balances beyond this are taken to be bad data.
+pub fn biggest() -> Int {
+  return 9999999;
+}
+
+fn believable(n: Int) -> Bool {
+  return n >= 0 - biggest() && n <= biggest();
+}
+
+// The bank's latest history in place of `old`, sorted by day. Entries that look the same
+// all count: two equal purchases in a day are two purchases. If any entry can't be right,
+// then no balance worked out from the history can be either, so the whole history is bad.
+// An entry from before the window may or may not be in the opening balance already, so
+// that can't be right either. An overdrawn account can't be used here, so it fails too.
+fn read_history(old: Ledger, reply: BankReply) -> Ledger {
+  if !reply.ok || reply.today < 0 || !believable(reply.opening) {
+    return blank(old, Status.Failed);
+  }
+  let l = blank(old, Status.Ready);
+  l.today = reply.today;
+  l.version = reply.version;
+  l.opening = reply.opening;
+  l.moves = none_found(old.moves);
+  for t in reply.txns {
+    if !believable(t.amount) || t.day < max(0, window_start(reply.today)) || t.day > reply.today {
+      return blank(old, Status.Failed);
+    }
+    l = with_txn(l, t);
+  }
+  if !solvent(l) {
+    return blank(old, Status.Failed);
+  }
+  return l;
+}
+
+// `l` with one more transaction from the bank.
+fn with_txn(l: Ledger, t: Txn) -> Ledger {
+  let out = l;
+  let e = Entry { day: t.day, amount: t.amount, moved: false };
+  find_move(&out.moves, &e, count_on(l.entries, t.day), window_start(l.today));
+  out.entries = insert(l.entries, e);
+  out.seen = l.seen + 1;
+  return out;
+}
+
+// Is every balance along the way believable, and the last one not overdrawn?
+fn solvent(l: Ledger) -> Bool {
+  let total = l.opening;
+  for e in l.entries {
+    total = total + e.amount;
+    if !believable(total) {
+      return false;
+    }
+  }
+  return total >= 0;
+}
+
+fn none_found(moves: List<Moved>) -> List<Moved> {
+  let out = [];
+  for m in moves {
+    let n = m;
+    n.found = false;
+    out = out ++ [n];
+  }
+  return out;
+}
+
+// Mark `e`, the bank's entry number `index` of its day, if it could be one of `moves`,
+// and note in that move exactly where the bank has it. Moves from before `start` have
+// left the bank's history, so a new entry of the same amount isn't one of them.
+fn find_move(inout moves: List<Moved>, inout e: Entry, index: Int, start: Int) {
+  let out = [];
+  for m in moves {
+    let n = m;
+    if !e.moved && !m.found && m.amount == e.amount && m.day >= start
+      && (e.day > m.day || (e.day == m.day && index >= m.after)) {
+      e.moved = true;
+      n = Moved { amount: m.amount, day: e.day, after: index, found: true };
+    }
+    out = out ++ [n];
+  }
+  moves = out;
+}
+
+// `entries` with `new` after everything on or before its day.
+fn insert(entries: List<Entry>, new: Entry) -> List<Entry> {
+  let out = [];
+  let placed = false;
+  for e in entries {
+    if !placed && e.day > new.day {
+      out = out ++ [new];
+      placed = true;
+    }
+    out = out ++ [e];
+  }
+  if !placed {
+    out = out ++ [new];
+  }
+  return out;
+}

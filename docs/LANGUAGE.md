@@ -49,9 +49,32 @@ fn view(st: State) -> List<Draw> {
   string's or list's length; `at(list, i)` is item `i` (from 0; out of range is an
   error). `min(a, b)`, `max(a, b)`, `abs(n)`.
 - **`for x in list { .. }`** runs the block once per item. `x` can't already be defined.
-- No `while`, closures, methods, traits, generics, `match`, `Option` or modules (every
-  `.sprout` file in an app's directory is one program). Recursion works.
+- No `while`, closures, methods, traits, generics, `match` or `Option`. Recursion works.
+- **A function has at most 24 statements,** counting the ones inside `if` and `for`. Split
+  up a longer one.
 - Comments are `//`.
+
+## Modules
+
+Every `.sprout` file in an app's directory is part of one program. A file that starts with
+`module ledger;` is a module, whose insides the rest of the app can't use:
+
+```rust
+module ledger;
+
+struct Ledger { opening: Int, entries: List<Entry> }   // others can hold one, not look inside
+pub struct Entry { day: Int, amount: Int }             // its fields are public
+
+pub fn balance(l: Ledger) -> Int { ... }               // others can call it
+fn insert(es: List<Entry>, e: Entry) -> List<Entry> { ... }
+```
+
+Enums are always public. A module that uses another says `import ledger;`; files that aren't
+modules can use them all. Modules can't call the app around them. Names are shared by the
+whole program, so two files can't define the same one.
+
+What a module promises its callers is in `apps/<app>/specs/<Module>.lean`, in Lean. Proofs
+about the rest of the app know only that.
 
 ## Drawing
 

@@ -1,4 +1,6 @@
-import apps.bank.Observe
+module
+
+public import apps.bank.Observe
 
 /-! # Bank: the implicit spec
 
@@ -7,6 +9,7 @@ wants. Checked like the explicit ones, and committed, but nobody has asked for t
 user can adopt one (it moves to `Promises.lean`) or argue against it (it goes). An agent
 may revise or drop one, saying so, when the user asks for something it conflicts with. -/
 
+@[expose] public section
 namespace Promises.Bank
 open Sprout
 

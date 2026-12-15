@@ -15,24 +15,64 @@ MODULES = {
     "Sprout/Lemmas": ["Sprout/Clean", "Sprout/Trace"],
     "Sprout/Model": ["Sprout/Clean", "Sprout/Trace"],
     "Sprout/Parse": ["Sprout/Syntax"],
+    "Sprout/StringLemmas": ["Sprout/Lemmas"],
     "Sprout/Syntax": [],
     "Sprout/Trace": ["Sprout/App"],
     "Sprout/Value": ["Sprout/Syntax"],
-    "Sprout": ["Sprout/Eval", "Sprout/Draw", "Sprout/App", "Sprout/Parse", "Sprout/Clean", "Sprout/Model", "Sprout/Emit", "Sprout/Check", "Sprout/Diff", "Sprout/Trace", "Sprout/Lemmas"],
+    "Sprout": ["Sprout/Eval", "Sprout/Draw", "Sprout/App", "Sprout/Parse", "Sprout/Clean", "Sprout/Model", "Sprout/Emit", "Sprout/Check", "Sprout/Diff", "Sprout/Trace", "Sprout/StringLemmas"],
     "apps/Models": ["apps/bank/Model", "Sprout/Diff"],
     "apps/Promises": ["apps/bank/Promises"],
     "apps/bank/Fuzz": ["apps/bank/Model", "apps/bank/Promises", "Sprout/Check", "Sprout/Diff"],
     "apps/bank/Implicit": ["apps/bank/Observe"],
-    "apps/bank/Model": ["Sprout/Model"],
+    "apps/bank/M/Bank": ["Sprout/Model"],
+    "apps/bank/M/Ledger": ["apps/bank/M/Bank"],
+    "apps/bank/M/Transfer": ["apps/bank/M/Ledger"],
+    "apps/bank/specs/Ledger": ["apps/bank/M/Ledger"],
+    "apps/bank/specs/Transfer": ["apps/bank/M/Transfer"],
+    "apps/bank/proofs/Ledger": ["apps/bank/specs/Ledger", "Sprout/Lemmas"],
+    "apps/bank/proofs/Transfer": ["apps/bank/specs/Transfer", "Sprout/Lemmas"],
+    "apps/bank/proved/Ledger": ["apps/bank/proofs/Ledger"],
+    "apps/bank/proved/Transfer": ["apps/bank/proofs/Transfer"],
+    "apps/bank/proofs/App": ["apps/bank/proved/Ledger", "apps/bank/proved/Transfer", "apps/bank/Model", "apps/bank/Promises"],
+    "apps/bank/proofs/Screens": ["apps/bank/Model", "apps/bank/Promises", "Sprout/Model", "Sprout/StringLemmas"],
+    "apps/bank/proved/App": ["apps/bank/proofs/App", "apps/bank/proofs/Screens"],
+    "apps/bank/Model": ["apps/bank/M/Transfer"],
     "apps/bank/Observe": ["Sprout/Trace"],
     "apps/bank/Promises": ["apps/bank/Implicit"],
-    "apps/bank/Proofs": ["apps/bank/Model", "apps/bank/Promises", "Sprout/Model", "Sprout/Lemmas"],
     "Harness/Load": ["Sprout"],
     "Harness/Serve": ["Sprout", "apps/Promises", "Harness/Load"],
     "Harness/Translation": ["Harness/Load", "apps/Models", "apps/Promises", "apps/bank/Fuzz"],
 }
 
-lean_modules(MODULES)
+# Files that start with `module`: what they import, they see only the public part of.
+SEALED = ["Sprout/" + m for m in ["Syntax", "Value", "Draw", "Eval", "App", "Trace", "Clean", "Model", "Lemmas"]] + [
+    "apps/bank/M/Bank",
+    "apps/bank/M/Ledger",
+    "apps/bank/M/Transfer",
+    "apps/bank/specs/Ledger",
+    "apps/bank/specs/Transfer",
+    "apps/bank/proofs/Ledger",
+    "apps/bank/proofs/Transfer",
+    "apps/bank/proved/Ledger",
+    "apps/bank/proved/Transfer",
+    "apps/bank/proofs/App",
+    "apps/bank/Observe",
+    "apps/bank/Implicit",
+    "apps/bank/Promises",
+    "apps/bank/Model",
+]
+
+# Whose bodies a module may see (`import all`): a module's own proofs, and no others.
+OWN = {
+    "apps/bank/proofs/Ledger": ["apps/bank/M/Ledger"],
+    "apps/bank/proofs/Transfer": ["apps/bank/M/Transfer"],
+}
+
+lean_modules(
+    MODULES,
+    own = OWN,
+    sealed = SEALED,
+)
 
 BANK_CODE = glob(["apps/bank/*.sprout"])
 
@@ -56,12 +96,61 @@ lean_binary(
 # ---- Proofs ----
 
 # Bank translated to Lean: what the proofs are about.
+BANK_MODULES = ["Bank", "Ledger", "Transfer"]
+
+[
+    genrule(
+        name = "emit_" + path,
+        srcs = BANK_CODE + BANK_SERVERS,
+        outs = [path + ".lean"],
+        cmd = "$(execpath :serve) --emit apps/bank Bank apps.bank.M %s > $@" % module,
+        tools = [":serve"],
+    )
+    for path, module in [("apps/bank/M/" + m, m.lower()) for m in BANK_MODULES] + [("apps/bank/Model", "app")]
+]
+
+# The theorems that count, stated by the build from the specs (tools/lean/gate.py).
+BANK_UNITS = ["Ledger", "Transfer"]
+
+[
+    genrule(
+        name = "gate_" + unit,
+        srcs = ["apps/bank/specs/%s.lean" % unit, "apps/bank/proofs/%s.lean" % unit],
+        outs = ["apps/bank/proved/%s.lean" % unit],
+        cmd = "$(execpath tools/lean/gate.py) theorems bank Bank %s $(SRCS) > $@" % unit,
+        tools = ["tools/lean/gate.py"],
+    )
+    for unit in BANK_UNITS
+]
+
 genrule(
-    name = "bank_model",
-    srcs = BANK_CODE + BANK_SERVERS,
-    outs = ["apps/bank/Model.lean"],
-    cmd = "$(execpath :serve) --emit apps/bank Bank > $@",
-    tools = [":serve"],
+    name = "gate_App",
+    srcs = ["apps/bank/proved.txt", "apps/bank/proofs/App.lean", "apps/bank/proofs/Screens.lean"],
+    outs = ["apps/bank/proved/App.lean"],
+    cmd = "$(execpath tools/lean/gate.py) promises bank Bank $(SRCS) > $@",
+    tools = ["tools/lean/gate.py"],
+)
+
+genrule(
+    name = "bank_gate_probe",
+    srcs = ["apps/bank/proved.txt"] + ["apps/bank/specs/%s.lean" % u for u in BANK_UNITS],
+    outs = ["bank_gate_probe.lean"],
+    cmd = "$(execpath tools/lean/gate.py) probe bank Bank $(SRCS) > $@",
+    tools = ["tools/lean/gate.py"],
+)
+
+lean_output(
+    name = "bank_gate_axioms",
+    src = "bank_gate_probe.lean",
+    deps = [":apps/bank/proved/%s" % u for u in BANK_UNITS + ["App"]],
+)
+
+genrule(
+    name = "bank_gate",
+    srcs = ["bank_gate_probe.lean", ":bank_gate_axioms", ":bank_diff"],
+    outs = ["bank_gate.txt"],
+    cmd = "$(execpath tools/lean/gate.py) report $(location bank_gate_probe.lean) $(location :bank_gate_axioms) > $@ || { cat $@ >&2; exit 1; }",
+    tools = ["tools/lean/gate.py"],
 )
 
 lean_binary(
@@ -79,34 +168,9 @@ genrule(
     tools = [":translation"],
 )
 
-genrule(
-    name = "bank_axioms_probe",
-    srcs = BANK_SPEC,
-    outs = ["bank_axioms_probe.lean"],
-    cmd = "$(execpath tools/lean/proved.py) probe Bank apps/bank > $@",
-    tools = ["tools/lean/proved.py"],
-)
-
-lean_output(
-    name = "bank_axioms",
-    src = "bank_axioms_probe.lean",
-    # A promise with no theorem yet is an error here, and expected.
-    allow_errors = True,
-    deps = [":apps/bank/Proofs"],
-)
-
-# Which of Bank's promises are proved. Fails if one in proved.txt no longer is.
-genrule(
-    name = "bank_proofs",
-    srcs = BANK_SPEC + ["apps/bank/proved.txt", ":bank_axioms", ":bank_diff"],
-    outs = ["bank_proofs.txt"],
-    cmd = "$(execpath tools/lean/proved.py) report Bank apps/bank $(location :bank_axioms) > $@ || { cat $@ >&2; exit 1; }",
-    tools = ["tools/lean/proved.py"],
-)
-
 lean_closure(
     name = "bank_proof_oleans",
-    deps = [":apps/bank/Proofs"],
+    deps = [":apps/bank/proved/App"],
 )
 
 # Promises Bank breaks, each with a run Lean's kernel replays (tools/refute). Slow.
@@ -150,7 +214,7 @@ IMPLEMENT_INPUTS = BANK_SPEC + [
 # Bank's code, changed to meet its spec. The same spec and code give the cached result.
 genrule(
     name = "bank_app",
-    srcs = IMPLEMENT_INPUTS + BANK_CODE,
+    srcs = IMPLEMENT_INPUTS + BANK_CODE + glob(["apps/bank/specs/*.lean"]),
     outs = ["bank_app.tar", "bank_readback.txt", "bank_agent.json"],
     cmd = "$(location tools/implement) change bank $(execpath :serve) $(OUTS) -- $(SRCS)",
     tags = ["manual", "no-sandbox", "requires-network"],

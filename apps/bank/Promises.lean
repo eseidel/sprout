@@ -1,4 +1,6 @@
-import apps.bank.Implicit
+module
+
+public import apps.bank.Implicit
 
 /-! # Bank: the explicit spec
 
@@ -6,6 +8,7 @@ What the user asked for, as promises, each with their words (`asked`). Append-on
 the user retires one, by saying so, and a request that contradicts one stops and is
 explained to them. `Implicit.lean` holds what the agents added. -/
 
+@[expose] public section
 namespace Promises.Bank
 open Sprout
 

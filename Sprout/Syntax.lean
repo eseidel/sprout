@@ -1,9 +1,13 @@
+module
+
 /-!
 # Syntax
 
 A program is structs, enums and functions. Statements and expressions are what the
 parser (`Sprout.Parse`) produces from `.sprout` source.
 -/
+
+@[expose] public section
 
 namespace Sprout
 
@@ -69,16 +73,24 @@ structure Fn where
   params : List Param
   ret : Ty
   body : List Stmt
+  /-- Its module: the file that starts `module <name>;`, or `""` for the rest of the app. -/
+  mod : String := ""
+  /-- May other modules call it? -/
+  isPub : Bool := false
   deriving Repr, Inhabited
 
 structure StructDecl where
   name : String
   fields : List (String × Ty)
+  mod : String := ""
+  /-- May other modules use its fields? If not, they can only hold one and pass it on. -/
+  isPub : Bool := false
   deriving Repr
 
 structure EnumDecl where
   name : String
   cases : List String
+  mod : String := ""
   deriving Repr
 
 structure Program where
@@ -90,11 +102,13 @@ structure Program where
   /-- Servers the app talks to (`uses bank;`). The platform hands it one capability for
   each, in `ctx`. -/
   uses : List String := []
+  /-- Each module, with the modules it imports. -/
+  modules : List (String × List String) := []
   deriving Repr, Inhabited
 
 def Program.append (a b : Program) : Program :=
   ⟨a.structs ++ b.structs, a.enums ++ b.enums, a.fns ++ b.fns,
-    a.screen <|> b.screen, a.uses ++ b.uses⟩
+    a.screen <|> b.screen, a.uses ++ b.uses, a.modules ++ b.modules⟩
 
 def Program.findFn (p : Program) (f : String) : Option Fn := p.fns.find? (·.name == f)
 def Program.findStruct (p : Program) (n : String) : Option StructDecl :=

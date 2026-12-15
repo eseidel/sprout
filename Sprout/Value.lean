@@ -1,4 +1,6 @@
-import Sprout.Syntax
+module
+
+public import Sprout.Syntax
 
 /-!
 # Values
@@ -10,6 +12,8 @@ argument is copied in and copied back out when the call returns).
 Drawing is values too. A view returns a display list: rectangles, text, buttons and
 groups (a child's display list in its own coordinates, clipped to its rectangle).
 -/
+
+@[expose] public section
 
 namespace Sprout
 
