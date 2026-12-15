@@ -56,8 +56,12 @@ fn update(st: State, m: Msg, inout ctx: Ctx) -> State {
   } else if m == Msg.ShowSavings {
     next.shown = Account.Savings;
   } else if m == Msg.Retry {
-    set_ledger(&next, st.shown, no_ledger(Status.Loading));
-    ask(&ctx.bank, history_of(st.shown));
+    for a in [Account.Checking, Account.Savings] {
+      if broken(ledger(st, a)) {
+        set_ledger(&next, a, no_ledger(Status.Loading));
+        ask(&ctx.bank, history_of(a));
+      }
+    }
   } else if m == Msg.OpenMove {
     next.page = Page.Move;
     if st.stage == Stage.Choosing {
@@ -141,6 +145,21 @@ fn set_ledger(inout st: State, a: Account, l: Ledger) {
 
 fn no_ledger(s: Status) -> Ledger {
   return Ledger { status: s, entries: [], repeats: 0 };
+}
+
+// The history was asked for and can't be used.
+fn broken(l: Ledger) -> Bool {
+  return l.status == Status.Failed || l.status == Status.Bad;
+}
+
+// Both accounts' entries together. Only means something when both are ready.
+fn combined(st: State) -> Ledger {
+  let l = no_ledger(Status.Ready);
+  l.entries = st.checking.entries;
+  for e in st.savings.entries {
+    l.entries = insert(l.entries, e);
+  }
+  return l;
 }
 
 fn balance(l: Ledger) -> Int {

@@ -1,31 +1,66 @@
-// The home page: both balances, then the chosen account's graph and transactions.
+// The home page: both accounts' total and its graph, then each account's balance, then
+// the chosen account's transactions.
 
 fn view(st: State) -> List {
   if st.page == Page.Move {
     return move_page(st);
   }
-  let l = ledger(st, st.shown);
   return [centered(152, "MY BANK", Color.Black)]
+    ++ overview(st)
     ++ account_card(2, st, Account.Checking, Msg.ShowChecking)
     ++ account_card(49, st, Account.Savings, Msg.ShowSavings)
-    ++ details(l)
+    ++ details(ledger(st, st.shown))
     ++ move_bar(st);
 }
 
-// A balance, and a tab: tapping it shows that account below.
+// The total and its graph. Without both accounts there is no total: say which is missing
+// rather than show part of it.
+fn overview(st: State) -> List {
+  if broken(st.checking) || broken(st.savings) {
+    return [
+      centered(138, "NO TOTAL TO SHOW", Color.Red),
+      centered(129, what_failed(st), Color.Red),
+      button(24, 107, 48, 13, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
+    ];
+  }
+  if !both_ready(st) {
+    return [centered(120, "LOADING...", Color.Black)];
+  }
+  let l = combined(st);
+  let items = [
+    text(3, 143, "TOTAL", Color.Black),
+    right_text(93, 143, dollars(balance(l)), Color.Black),
+  ];
+  if len(l.entries) == 0 {
+    return items ++ [centered(120, "NOTHING TO GRAPH YET", Color.Black)];
+  }
+  return items ++ graph(l);
+}
+
+fn what_failed(st: State) -> String {
+  if broken(st.checking) && broken(st.savings) {
+    return "NEITHER ACCOUNT LOADED";
+  }
+  if broken(st.checking) {
+    return "CHECKING DID NOT LOAD";
+  }
+  return "SAVINGS DID NOT LOAD";
+}
+
+// A balance, and a tab: tapping it lists that account's transactions below.
 fn account_card(x: Int, st: State, a: Account, m: Msg) -> List {
   let l = ledger(st, a);
   let ink = Color.Black;
   let items = [];
   if st.shown == a {
     ink = Color.White;
-    items = [button(x, 126, 45, 22, "", Color.Blue, Color.White, m)];
+    items = [button(x, 73, 45, 22, "", Color.Blue, Color.White, m)];
   } else {
-    items = outlined(x, 126, 45, 22, "", m);
+    items = outlined(x, 73, 45, 22, "", m);
   }
   return items ++ [
-    centered_in(x, 45, 139, account_name(a), ink),
-    centered_in(x, 45, 130, balance_text(l), ink),
+    centered_in(x, 45, 86, account_name(a), ink),
+    centered_in(x, 45, 77, balance_text(l), ink),
   ];
 }
 
@@ -39,28 +74,24 @@ fn balance_text(l: Ledger) -> String {
   return "UNKNOWN";
 }
 
+// The chosen account's transactions, or why there are none.
 fn details(l: Ledger) -> List {
   if l.status == Status.Loading {
-    return [centered(90, "LOADING...", Color.Black)];
+    return [centered(45, "LOADING...", Color.Black)];
   }
   if l.status == Status.Failed {
-    return problem("THE BANK DID NOT ANSWER", "");
+    return [centered(45, "THE BANK DID NOT ANSWER", Color.Red)];
   }
   if l.status == Status.Bad {
-    return problem("THE BANK SENT BAD DATA", "SO NO BALANCE TO SHOW");
+    return [
+      centered(49, "THE BANK SENT BAD DATA", Color.Red),
+      centered(40, "SO NO BALANCE TO SHOW", Color.Red),
+    ];
   }
   if len(l.entries) == 0 {
-    return [centered(90, "NO TRANSACTIONS YET", Color.Black)];
+    return [centered(45, "NO TRANSACTIONS YET", Color.Black)];
   }
-  return graph(l) ++ transactions(l);
-}
-
-fn problem(what: String, more: String) -> List {
-  return [
-    centered(100, what, Color.Red),
-    centered(91, more, Color.Red),
-    button(24, 70, 48, 13, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
-  ];
+  return transactions(l);
 }
 
 // The graph
@@ -88,6 +119,10 @@ fn day_x(day: Int) -> Int {
   return 3 + (day - 1) * 3;
 }
 
+fn graph_height() -> Int {
+  return 25;
+}
+
 // Filled from $0 to the balance; days without transactions keep the balance before them.
 fn graph(l: Ledger) -> List {
   let ps = points(l);
@@ -100,10 +135,10 @@ fn graph(l: Ledger) -> List {
     bottom = min(bottom, p.balance);
   }
   let range = max(1, top - bottom);
-  let zero = 82 + (0 - bottom) * 30 / range;
+  let zero = 107 + (0 - bottom) * graph_height() / range;
   let items = [
-    text(3, 117, "BALANCE", Color.Black),
-    right_text(93, 117, "HIGH " ++ dollars(high), Color.Black),
+    text(3, 135, "HIGHEST", Color.Black),
+    right_text(93, 135, dollars(high), Color.Black),
   ];
   let prev = at(ps, 0);
   for q in ps {
@@ -115,8 +150,8 @@ fn graph(l: Ledger) -> List {
   return items ++ [
     bar(prev, prev.day + 1, zero, range),
     rect(3, zero, 90, 1, Color.Black),
-    text(3, 74, "DAY 1", Color.Black),
-    right_text(93, 74, "DAY 30", Color.Black),
+    text(3, 99, "DAY 1", Color.Black),
+    right_text(93, 99, "DAY 30", Color.Black),
   ];
 }
 
@@ -124,7 +159,7 @@ fn graph(l: Ledger) -> List {
 fn bar(p: Point, until: Int, zero: Int, range: Int) -> Draw {
   let x = day_x(p.day);
   let w = day_x(until) - x;
-  let h = abs(p.balance) * 30 / range;
+  let h = abs(p.balance) * graph_height() / range;
   if p.balance < 0 {
     return rect(x, zero - h, w, h, Color.Red);
   }
@@ -146,7 +181,7 @@ fn transactions(l: Ledger) -> List {
   if len(l.entries) > 5 {
     heading = "LATEST 5 OF " ++ str(len(l.entries));
   }
-  let items = [rect(3, 70, 90, 1, Color.Black), text(3, 63, heading, Color.Black)];
+  let items = [text(3, 63, heading, Color.Black)];
   let y = 54;
   for e in newest_first(l.entries) {
     if y >= 26 {

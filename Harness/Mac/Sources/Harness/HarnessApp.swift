@@ -30,6 +30,7 @@ struct HarnessApp: App {
     _model = StateObject(
       wrappedValue: Model(repo: repo ?? findRepo(), app: app, taps: taps))
     NSApplication.shared.setActivationPolicy(.regular)
+    NSApplication.shared.applicationIconImage = sproutIcon()
     NSApplication.shared.activate(ignoringOtherApps: true)
   }
 
@@ -45,6 +46,45 @@ struct HarnessApp: App {
         Button("Reset") { model.reset() }.keyboardShortcut("r", modifiers: [.command, .shift])
       }
     }
+  }
+}
+
+/// The Dock icon: a pixel sprout on a rounded green tile, drawn here so the window
+/// doesn't show the generic executable icon.
+func sproutIcon() -> NSImage {
+  let art = [
+    "................",
+    "................",
+    "..........###...",
+    ".........#####..",
+    "...##....#####..",
+    "..####....###...",
+    "..#####...#.....",
+    "...####..#......",
+    ".....##.#.......",
+    "......###.......",
+    ".......#........",
+    ".......#........",
+    ".......#........",
+    "....#######.....",
+    "....#######.....",
+    "................",
+  ]
+  let size: CGFloat = 512
+  return NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+    let inset = rect.insetBy(dx: 40, dy: 40)
+    NSColor(calibratedRed: 0.13, green: 0.55, blue: 0.27, alpha: 1).setFill()
+    NSBezierPath(roundedRect: inset, xRadius: 90, yRadius: 90).fill()
+    let px = inset.width / 16
+    for (row, line) in art.enumerated() {
+      for (col, ch) in line.enumerated() where ch == "#" {
+        // Leaves light green, stem and pot white.
+        (row < 10 ? NSColor(calibratedRed: 0.75, green: 0.95, blue: 0.55, alpha: 1) : NSColor.white).setFill()
+        NSRect(x: inset.minX + CGFloat(col) * px, y: inset.minY + CGFloat(row) * px,
+          width: px, height: px).fill()
+      }
+    }
+    return true
   }
 }
 
