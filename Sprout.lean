@@ -8,3 +8,4 @@ import Sprout.Emit
 import Sprout.Check
 import Sprout.Diff
 import Sprout.Trace
+import Sprout.Lemmas

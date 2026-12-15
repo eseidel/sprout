@@ -1,6 +1,7 @@
 import Sprout
 import apps.Promises
 import apps.Models
+import apps.bank.Fuzz
 
 /-!
 # Harness: the app server
@@ -216,6 +217,20 @@ def main (args : List String) : IO UInt32 := do
           if bad ≤ 3 then IO.println s!"run {i}: {why}"
       IO.println s!"{runs} runs of {steps} steps: {bad} differed"
       return (if bad == 0 then 0 else 1)
+  | ["--fuzz", "bank", runs, steps] =>
+    let mut best : List (String × List String × List String) := []
+    for i in [0:runs.toNat!] do
+      for (n, path, why) in Bank.Fuzz.run Promises.Bank.all (i * 104729 + 7) steps.toNat! do
+        match best.find? (·.1 == n) with
+        | some (_, p, _) => if path.length < p.length then
+            best := best.map fun b => if b.1 == n then (n, path, why) else b
+        | none => best := best ++ [(n, path, why)]
+    for (n, path, why) in best do
+      IO.println s!"✗ {n} after {path.length} steps:"
+      for st in path do IO.println s!"    {st}"
+      IO.println s!"  screen: {why}"
+    IO.println s!"{best.length} promises broken in {runs} runs of {steps} steps"
+    return 0
   | ["--emit", dir, ns] =>
     match ← loadApp dir with
     | .ok p => match Emit.program p ns with

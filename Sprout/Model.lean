@@ -107,6 +107,51 @@ def NeverCrashes : Prop :=
     (∀ pos, ∃ x, a.tap w pos = .ok x) ∧
     (∀ k r, a.Allowed w k r → ∃ x, a.answer w k r = .ok x)
 
+/-! ## Reasoning about runs -/
+
+theorem send_st (w : World S Q) (st : S) (qs : List Q) : (a.send w st qs).1.st = st := rfl
+
+/-- After any run, the screen is what `view` draws for the state the app is in. -/
+theorem Run.screen {tr : Trace} {w : World S Q} (h : a.Run tr w) :
+    ∃ items, a.view w.st = .ok items ∧ tr.now.screen = a.screen items := by
+  induction h with
+  | start hs =>
+    simp only [Model.start, bind, Except.bind] at hs
+    split at hs <;> try contradiction
+    split at hs <;> try contradiction
+    rename_i items hv
+    cases hs
+    exact ⟨items, hv, rfl⟩
+  | tap pos _ ht _ =>
+    simp only [Model.tap, bind, Except.bind] at ht
+    split at ht <;> try contradiction
+    rename_i items hv
+    split at ht
+    · cases ht
+      exact ⟨items, hv, by simp [Trace.now]⟩
+    · split at ht <;> try contradiction
+      split at ht <;> try contradiction
+      rename_i items' hv'
+      cases ht
+      exact ⟨items', hv', by simp [Trace.now]⟩
+  | answer k r _ _ ha _ =>
+    simp only [Model.answer, bind, Except.bind] at ha
+    split at ha <;> try contradiction
+    split at ha <;> try contradiction
+    split at ha <;> try contradiction
+    rename_i items hv
+    cases ha
+    exact ⟨items, hv, by simp [Trace.now]⟩
+
+/-- A promise about the screen alone that every screen `view` can draw meets is kept. -/
+theorem keeps_of_screens (p : Promise) (P : List Value → Bool)
+    (hp : ∀ tr, p.holds tr = P tr.now.screen)
+    (hv : ∀ st items, a.view st = .ok items → P (a.screen items) = true) : a.Keeps p := by
+  intro tr w h
+  obtain ⟨items, hi, hs⟩ := Run.screen a h
+  rw [hp, hs]
+  exact hv _ _ hi
+
 end Model
 
 end Sprout
