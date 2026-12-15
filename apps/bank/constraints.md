@@ -3,3 +3,5 @@
 - While a move is being set up, even from an empty account, a line like "CHECKING → SAVINGS" shows which way the money goes, and the little swap button is right beside it and reads as part of that line.
 - As days pass, the graph and the transactions move along with today; nothing on screen reads as if there were only 30 days in total, or counts up to 30 and stays there.
 - However an account fails to load, whether the bank didn't answer or sent data that can't be used, it is the same simple screen, "FAILED TO LOAD ACCOUNT" and "TRY AGAIN": never the usual home screen with parts missing or marked unknown, and no explanation of what went wrong.
+- Both checking's and savings' recent transactions can be seen, and it is clear which account the ones on screen belong to.
+- Money can be moved either way: from checking to savings, and from savings to checking.

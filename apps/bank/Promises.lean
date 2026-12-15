@@ -446,10 +446,158 @@ def failureIsOneScreen : Promise where
       && (!retried || (accounts.any asksFor
         && accounts.all fun a => !failedNow before a || asksFor a))
 
+/-- The latest history the bank has sent for `a`, or its failure to send one, and whether
+a move was under way when it came. (A failed watch leaves the last history standing.) -/
+def latestHistory (tr : Trace) (a : Value) : Option (Value × Bool) :=
+  let isHistory : Step → Bool := fun s => match s.did with
+    | .reply q r => q.server == "bank" && q.about a
+        && (q.kind "History" || (q.kind "Watch" && (r.get "ok").toBool))
+    | _ => false
+  match tr.reverse.dropWhile (!isHistory ·) with
+  | [] => none
+  | s :: earlier => match s.did with
+    | .reply _ r => some (r, !(unanswered earlier.reverse).isEmpty)
+    | _ => none
+
+/-- Has `a`'s history been asked for and not answered yet? -/
+def beingAsked (tr : Trace) (a : Value) : Bool :=
+  (tr.sentTo "bank").any fun q => q.kind "History" && q.about a && (tr.replyTo q).isNone
+
+/-- A history that can't be right: a transaction from the future, from before the 30 days
+it covers, or from before the account opened. -/
+def cannotBeRight (r : Value) : Bool :=
+  let today := (r.get "today").toInt
+  (r.get "ok").toBool && (today < 0 || (r.get "txns").toList.any fun t =>
+    let d := (t.get "day").toInt
+    d < 0 || d < today - 29 || today < d)
+
+/-- A history nobody could doubt: it can be right, isn't overdrawn, and has no more than
+$9,999,999 in it. -/
+def isSound (r : Value) : Bool :=
+  let amounts := (r.get "opening").toInt :: (r.get "txns").toList.map (·.get "amount" |>.toInt)
+  (r.get "ok").toBool && !cannotBeRight r && 0 ≤ reported r
+    && (amounts.map fun n => (n.natAbs : Int)).sum ≤ 9999999
+
+/-- Is there no doubt what `a` holds? Its latest history is sound, it isn't being asked for
+again, and it didn't come during a move (when it may or may not include the move). -/
+def isCertain (tr : Trace) (a : Value) : Bool :=
+  !beingAsked tr a && match latestHistory tr a with
+    | some (r, duringMove) => isSound r && !duringMove
+    | none => false
+
+/-- Does a button's label (in capitals) offer to move money? -/
+def offersMove (l : String) : Bool := mentions l "MOVE" || mentions l "TRANSFER"
+
+/-- Is this the home screen? What is on screen until the first tap, and after that any
+screen with a graph, transactions or the failure message, or a button offering to move
+money where no move is being set up. -/
+def isHome (tr : Trace) : Bool :=
+  let now := tr.now
+  (tr.all fun s => match s.did with | .tap _ _ => false | _ => true)
+    || (graphTops now).isSome || !(listedTransactions now).isEmpty
+    || now.shows "FAILED TO LOAD ACCOUNT"
+    || ((labelledButtons now.screen).any (offersMove ·.1)
+      && (swapButtons now).isEmpty && (amountButtons now).isEmpty)
+
+def showsBothBalances : Promise where
+  text := "The home screen, which the app opens on, shows what checking holds and what savings holds: \"CHECKING\" and \"SAVINGS\", each with its balance beside or just below it, as the bank last reported it plus any move confirmed since. Each is there as soon as the bank has sent it, unless either account failed to load; it may be missing only while it is being asked for again or a move leaves it in doubt."
+  name := "shows_both_balances"
+  asked := "Show my checking and savings balances"
+  holds tr :=
+    let noneFailed := accounts.all fun a => match latestHistory tr a with
+      | some (r, _) => isSound r
+      | none => true
+    !(isHome tr && noneFailed) || accounts.all fun a =>
+      !isCertain tr a || match known tr a with
+        | some k => (tr.now.amountsAfter (name a)).contains k
+        | none => true
+
+def showsRecentTransactions : Promise where
+  text := "Once both accounts have loaded, the home screen lists recent transactions, of checking, of savings or of both: each on its own line, with its day at the left and its amount to the right. At least the two newest are listed, or all of them if there are fewer."
+  name := "shows_recent_transactions"
+  asked := "and my recent transactions"
+  holds tr :=
+    let rows := (listedTransactions tr.now).filterMap fun (d, m) =>
+      (dollarsOf? m).map fun n => (d, n)
+    !(isHome tr && accounts.all (isCertain tr)) || (recentChanges tr).any fun ts =>
+      min 2 ts.length ≤ rows.length && rows.all fun r => rows.count r ≤ ts.count r
+
+def showsGraph : Promise where
+  text := "Once both accounts have loaded, the home screen has a graph of the balance over time, unless there was no money on any of the days it would show."
+  name := "shows_graph"
+  asked := "and a graph of my balance over time."
+  holds tr :=
+    !(isHome tr && accounts.all (isCertain tr)) || (graphTops tr.now).isSome
+      || match combinedByDay tr with
+        | some balances => balances.all (· ≤ 0)
+        | none => true
+
+def badDataIsNotShown : Promise where
+  text := "When the bank sends a history that can't be right, with a transaction from the future, from before the 30 days it covers or from before the account opened, nothing worked out from it is ever shown: no balance for that account, no total, no graph and none of its transactions. It counts as failing to load: the screen says \"FAILED TO LOAD ACCOUNT\", unless the account is being asked for again, a move is under way, or the screen is about a move that was sent."
+  name := "bad_data_is_not_shown"
+  asked := "The data comes from the bank's server, which sometimes sends bad data."
+  holds tr :=
+    let now := tr.now
+    let isBad (a : Value) : Bool := match latestHistory tr a with
+      | some (r, _) => cannotBeRight r
+      | none => false
+    let rows := (listedTransactions now).filterMap fun (d, m) =>
+      (dollarsOf? m).map fun n => (d, n)
+    -- Transactions may still be listed if they are all the other account's.
+    let areOf (a : Value) : Bool := !isBad a && match knownChanges tr a with
+      | some (_, ts) => rows.all fun (d, n) => ts.contains (latestDay tr - d, n)
+      | none => false
+    accounts.all fun a => !isBad a ||
+      ((now.amountsAfter (name a)).isEmpty && (now.amountsAfter "TOTAL").isEmpty
+        && (graphTops now).isNone && (rows.isEmpty || accounts.any areOf)
+        && (now.shows "FAILED TO LOAD ACCOUNT" || beingAsked tr a
+          || !(unanswered tr).isEmpty || aboutSentMove tr))
+
+def canMoveMoney : Promise where
+  text := "Money can be moved between checking and savings. Once both accounts have loaded, the home screen has a button that says \"MOVE\" or \"TRANSFER\" (unless a move is under way), and tapping it starts setting up a move, with the line that says which way the money goes. From an account that holds money there are buttons for choosing how much; tapping one like \"+10\" raises the amount, up to what the account holds. Once an amount is chosen there is a button that says \"MOVE\" or \"TRANSFER\", and tapping it asks the bank for exactly that move, once. Money never moves without a tap."
+  name := "can_move_money"
+  asked := "Let me move money between checking and savings."
+  holds tr :=
+    let now := tr.now
+    let past := tr.before
+    let before := past.now
+    let loaded (t : Trace) : Bool := accounts.all (isCertain t)
+    let offers (s : Step) : Bool := (labelledButtons s.screen).any (offersMove ·.1)
+    let sent := now.sent.filter fun q => q.server == "bank" && q.kind "Transfer"
+    let tapped := (now.tapped.getD "").toUpper
+    let holding (t : Trace) (a : String) : Int :=
+      (known t (if a == "CHECKING" then checking else savings)).getD 0
+    -- The move set up on a screen, if it could be made: from, to and how much.
+    let ready (t : Trace) : Option (String × String × Int) :=
+      if !loaded t || (amountButtons t.now).isEmpty then none
+      else match shownRoute t.now, shownAmount t.now with
+        | some (a, b, _), some n => if 0 < n && n ≤ holding t a then some (a, b, n) else none
+        | _, _ => none
+    let homeOffers := !(isHome tr && loaded tr && (unanswered tr).isEmpty) || offers now
+    let starts := !(isHome past && loaded past && (transfers past).isEmpty && offersMove tapped
+        && (swapButtons before).isEmpty && (amountButtons before).isEmpty)
+      || (shownRoute now).isSome
+    let choosable := !loaded tr || (swapButtons now).isEmpty || match shownRoute now with
+      | some (a, _) => holding tr a ≤ 0 || !(amountButtons now).isEmpty
+      | none => true
+    let raises := !(loaded past && tapped.startsWith "+"
+        && (amountButtons before).any (·.1 == tapped))
+      || match shownRoute before, shownAmount before, shownAmount now with
+        | some (a, _), some n, some n' => holding past a ≤ n || (n < n' && n' ≤ holding past a)
+        | _, _, _ => false
+    let sendable := (ready tr).isNone || offers now
+    let sends := !offersMove tapped || match ready past with
+      | some (a, b, n) => sent.length == 1 && sent.all fun q =>
+          a == name (q.body.get "account") && b == name (q.body.get "to") && q.amount == n
+      | none => true
+    homeOffers && starts && choosable && raises && sendable && sends
+      && (sent.isEmpty || (now.tapped.isSome && sent.length == 1))
+
 def explicit : List Promise :=
   [buttonsAreRounded, graphIsCombined, routeWithSwapButton, howMuchThenAmount,
    amountPromptAboveButtons, moveWithinBalance, movedSaysWhere, emptyAccountSaysEmpty,
-   daysTrailToday, additionsAndSubtractions, failureIsOneScreen]
+   daysTrailToday, additionsAndSubtractions, failureIsOneScreen, showsBothBalances,
+   showsRecentTransactions, showsGraph, badDataIsNotShown, canMoveMoney]
 
 def all : List Promise := explicit ++ implicit
 
