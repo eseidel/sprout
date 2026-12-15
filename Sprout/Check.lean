@@ -1,12 +1,12 @@
-import Sprout.App
+import Sprout.Trace
 import Std.Data.HashMap
 
 /-!
 # Checking promises by exploring reachable states
 
 Starting from launch, breadth first: tap the centre of every button on screen, and
-answer every pending server request with every reply its contract allows. Every state is
-checked against every promise, and nothing may crash. Each counterexample found is a
+answer every pending server request with every reply its contract allows. The trace to
+every state is checked against every promise (see `Sprout.Trace`), and nothing may crash. Each counterexample found is a
 shortest one. A promise that isn't broken "holds" in the states explored; it holds in
 every reachable state only when exploring finishes under the limit.
 -/
@@ -43,9 +43,58 @@ def buttonCentres (items : List Value) : List Pos :=
     | _ :: rest, ox, oy => go rest ox oy
   go items 0 0
 
-def check (p : Program) (limit : Nat := 100000) : Report := Id.run do
+/-- A state reached while exploring, how it was reached, and the ids of its pending
+requests (in `world.pending`'s order). -/
+structure Node where
+  world : World
+  parent : Nat
+  event : Event
+  step : Step
+  ids : List Nat
+  next : Nat
+  deriving Inhabited
+
+/-- The step from `w` to `w'`: `kept` are the ids of `w`'s pending requests still
+pending, in order; anything after them in `w'.pending` was just sent. -/
+def stepTo (p : Program) (w' : World) (did : Did) (kept : List Nat) (next : Nat) :
+    Step × List Nat × Nat :=
+  let new := w'.pending.drop kept.length
+  let sent := new.zipIdx.map fun ((s, r), i) => ({ server := s, body := r, id := next + i } : Request)
+  let screen := (view p w'.st).toOption.getD []
+  ({ did, sent, screen }, kept ++ sent.map (·.id), next + new.length)
+
+/-- The trace that reached node `k`. -/
+def traceTo (nodes : Array Node) (k : Nat) : Trace := Id.run do
+  let mut steps : Trace := []
+  let mut k := k
+  for _ in [0:nodes.size] do
+    steps := nodes[k]!.step :: steps
+    if k == 0 then break
+    k := nodes[k]!.parent
+  return steps
+
+def pathOf (nodes : Array Node) (k : Nat) : List Event := Id.run do
+  let mut evs : List Event := []
+  let mut k := k
+  for _ in [0:nodes.size] do
+    if k == 0 then break
+    evs := nodes[k]!.event :: evs
+    k := nodes[k]!.parent
+  return evs
+
+def _root_.Sprout.Did.show : Did → String
+  | .launch => "launch"
+  | .tap (x, y) l => s!"tap {x},{y}" ++ (if l.isEmpty then "" else s!" ({l})")
+  | .reply q r => s!"{q.server} replied {r.show} to {q.body.show}"
+  | .tick => "tick"
+
+/-- Explore from launch, checking every promise on the trace to each state found. Only
+the shortest trace to each state is checked, so a promise that breaks only on a longer
+way to a state already seen can be missed: this tier refutes, proofs cover the rest. -/
+def check (p : Program) (promises : List Promise) (limit : Nat := 100000) : Report := Id.run do
   let crash := "never_crashes"
-  let names : List (String × String) := ("The app never crashes.", crash) :: p.promises
+  let names : List (String × String) :=
+    ("The app never crashes.", crash) :: promises.map fun q => (q.text, q.name)
   let mut found : Std.HashMap String (List Event × String) := {}
   let w0 ← match launchW p with
     | .ok w => pure w
@@ -53,52 +102,50 @@ def check (p : Program) (limit : Nat := 100000) : Report := Id.run do
       return { results := names.map fun (t, n) =>
                  (t, n, if n == crash then .broken [] s!"launch failed: {e}" else .holds),
                states := 0, complete := true }
-  let mut worlds : Array (World × Nat × Event) := #[(w0, 0, .tap (0, 0))]
+  let (s0, ids0, next0) := stepTo p w0 .launch [] 0
+  let mut nodes : Array Node := #[⟨w0, 0, .tap (0, 0), s0, ids0, next0⟩]
   let mut seen : Std.HashSet String := ({} : Std.HashSet String).insert w0.show
-  let path := fun (worlds : Array (World × Nat × Event)) (k : Nat) => Id.run do
-    let mut evs : List Event := []
-    let mut k := k
-    for _ in [0:worlds.size] do
-      if k == 0 then break
-      let (_, parent, e) := worlds[k]!
-      evs := e :: evs
-      k := parent
-    return evs
   let mut i := 0
-  while i < worlds.size && found.size < names.length do
-    let (w, _, _) := worlds[i]!
-    for (_, n) in p.promises do
-      unless found.contains n do
-        match callFn p fuel n [w.st] [false] with
-        | .ok (.bool true, _) => pure ()
-        | .ok _ => found := found.insert n (path worlds i, s!"false in {w.show}")
-        | .error e => found := found.insert n (path worlds i, s!"crashed: {e}")
+  while i < nodes.size && found.size < names.length do
+    let node := nodes[i]!
+    let w := node.world
+    let tr := traceTo nodes i
+    for q in promises do
+      unless found.contains q.name do
+        unless q.holds tr do
+          let now := tr.now
+          found := found.insert q.name (pathOf nodes i,
+            s!"the screen shows {now.labels.filter (· != "")} after {now.did.show}")
     -- Every next step: taps, then replies.
-    let mut steps : Array (Event × Except String World) := #[]
+    let mut steps : Array (Event × Except String (World × Did × List Nat)) := #[]
     match view p w.st with
     | .error e =>
       unless found.contains crash do
-        found := found.insert crash (path worlds i, s!"drawing failed: {e}")
+        found := found.insert crash (pathOf nodes i, s!"drawing failed: {e}")
     | .ok items =>
       for pos in buttonCentres items do
-        steps := steps.push (.tap pos, tapW p w pos)
+        let label := (labelAt items pos).getD ""
+        steps := steps.push (.tap pos, (tapW p w pos).map (·, .tap pos label, node.ids))
     for k in [0:w.pending.length] do
+      let (srv, req) := w.pending[k]!
+      let q : Request := { server := srv, body := req, id := node.ids.getD k 0 }
       match allowedReplies p w k with
       | .error e => steps := steps.push (.reply k 0, .error e)
       | .ok rs =>
         for (r, j) in rs.zipIdx do
-          steps := steps.push (.reply k j, deliver p w k r)
+          steps := steps.push (.reply k j, (deliver p w k r).map (·, .reply q r, node.ids.eraseIdx k))
     for (ev, result) in steps do
       match result with
       | .error e =>
         unless found.contains crash do
-          found := found.insert crash (path worlds i ++ [ev], e)
-      | .ok w' =>
+          found := found.insert crash (pathOf nodes i ++ [ev], e)
+      | .ok (w', did, kept) =>
         let key := w'.show
         unless seen.contains key do
-          if worlds.size < limit then
+          if nodes.size < limit then
             seen := seen.insert key
-            worlds := worlds.push (w', i, ev)
+            let (st, ids, next) := stepTo p w' did kept node.next
+            nodes := nodes.push ⟨w', i, ev, st, ids, next⟩
     i := i + 1
   return {
     results := names.map fun (t, n) =>
@@ -106,7 +153,7 @@ def check (p : Program) (limit : Nat := 100000) : Report := Id.run do
         | some (evs, why) => .broken evs why
         | none => .holds)
     states := i
-    complete := i == worlds.size && worlds.size < limit }
+    complete := i == nodes.size && nodes.size < limit }
 
 /-- Every reachable state, breadth first: each world, its parent and the step from it. -/
 def explore (p : Program) (limit : Nat) : Except String (Array (World × Nat × Event)) := do

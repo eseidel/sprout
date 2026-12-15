@@ -6,6 +6,11 @@ defaultTargets = ["Sprout", "serve"]
 name = "Sprout"
 globs = ["Sprout.*"]
 
+# What each app promises, as predicates over its traces.
+[[lean_lib]]
+name = "Promises"
+globs = ["Promises.*"]
+
 [[lean_lib]]
 name = "Proofs"
 globs = ["Proofs.*"]

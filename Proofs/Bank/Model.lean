@@ -97,13 +97,4 @@ def «view» («st» : State) : Except String (List (Item Msg)) := do
     «items» := («items» ++ [(Item.text 2 58 "NO FUNDS" Color.red)])
   return «items»
 
-def «balance_never_negative» («st» : State) : Except String (Bool) := do
-  return (decide ((«st»).«balance» ≥ 0))
-
-def «undo_never_overpays» («st» : State) : Except String (Bool) := do
-  return (decide ((← chk ((«st»).«balance» + («st»).«last»)) ≤ 1234))
-
-def «amount_in_range» («st» : State) : Except String (Bool) := do
-  return ((decide ((«st»).«amount» ≥ 5)) && (decide ((«st»).«amount» ≤ 100)))
-
 end Proofs.Bank

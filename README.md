@@ -36,15 +36,19 @@ The same Bank app, two ways for a button to change state:
 
 ## Promises
 
-An app's `promises.sprout` lists what should always be true, in English and as code.
+An app's promises are what it should always or never do, in English and as Lean
+predicates over everything observable that has happened: taps, requests, replies and
+screens (`Promises/<App>.lean`; see `Sprout/Trace.lean`). They never mention the app's
+internal state.
 
 - `serve --check APP_DIR` explores the app's reachable states breadth first, tapping every
-  button, and reports each promise as broken (with the shortest taps that break it) or
-  holding in every state explored. It takes seconds.
+  button and trying every reply each server's contract allows, and checks every promise
+  on the trace to each state. It reports each as broken (with the shortest steps that
+  break it) or holding in every state explored. It takes seconds.
 - `tools/promise APP "ENGLISH"` has an agent (Claude Code) write an English promise into
-  `promises.sprout`, then checks it.
+  the app's promises file, then checks it.
 - `tools/prove APP` is the slow step: it builds the app's Lean proofs and marks each
-  promise with a theorem `promise_<fn>` as proved for every sequence of taps.
+  promise with a theorem `promise_<name>` as proved for every trace.
 
 The window shows the promises. Type one in English to check it, press **Show me** to watch a
 broken one break, and press **Prove** to run the proofs. `apps/bank-v1` is the first Bank,

@@ -1,31 +1,30 @@
 #!/bin/zsh
-# Turn an English promise into a checked one: an agent writes it into the app's
-# promises.sprout, then every reachable state is checked against it.
+# Turn an English promise into a checked one: an agent writes it into the app's promises
+# (Promises/<App>.lean), then the trace to every reachable state is checked against it.
 #
 #     tools/promise APP "The balance never goes negative."
 set -e
 cd "${0:A:h}/.."
 app=$1; text=$2
 [[ -n $app && -n $text ]] || { echo "usage: tools/promise APP \"ENGLISH\"" >&2; exit 2; }
+file=Promises/$(python3 -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('-')))" $app).lean
 lake build serve >/dev/null
-claude -p --model sonnet --allowedTools "Read" "Edit" "Write" "Bash(.lake/build/bin/serve --check *)" -- "
+claude -p --model sonnet --allowedTools "Read" "Edit" "Write" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" -- "
 You are adding one promise to the sprout app in apps/$app. The promise, in the user's words:
 
     $text
 
-Read docs/LANGUAGE.md and the app's .sprout files. Then append to apps/$app/promises.sprout
-(create it if missing) one declaration of this form:
+Read docs/LANGUAGE.md (Promises), Sprout/Trace.lean, Promises/Bank.lean as an example, and
+the app's .sprout files. Then add the promise to $file (create it, and list it in
+Promises.lean, if missing): a \`Promise\` with the user's words, exactly, as its text, and
+\`all\` updated to include it.
 
-    promise \"<the user's words, exactly>\"
-    fn <snake_case_name>(st: State) -> Bool {
-      return <a condition on the state that says exactly what the user meant>;
-    }
+A promise is a predicate over the app's trace: what was tapped, sent, replied and shown.
+Never use the app's state or its functions. Say only what the user said: don't strengthen
+or weaken it.
 
-A promise is checked against every state the app can reach. Say only what the user said:
-don't strengthen or weaken it. If it can't be stated as a condition on the state, write
-nothing and explain why in one sentence.
-
-Then run: .lake/build/bin/serve --check apps/$app
-If it reports a parse or type error in your promise, fix it and run again. Finish with one
-line saying, in plain words, what your condition checks." < /dev/null
+Then run: lake build serve
+and: .lake/build/bin/serve --check apps/$app
+If either reports an error in your promise, fix it and run again. Finish with one line
+saying, in plain words, what your predicate checks." < /dev/null
 .lake/build/bin/serve --check apps/$app

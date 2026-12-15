@@ -430,7 +430,7 @@ final class Model: ObservableObject {
   private func latestSourceChange() -> Date {
     var latest = Date.distantPast
     let fm = FileManager.default
-    for dir in ["apps/\(app)", "servers", "Sprout", "Harness"] {
+    for dir in ["apps/\(app)", "servers", "Sprout", "Promises", "Harness"] {
       guard let e = fm.enumerator(
         at: repo.appendingPathComponent(dir), includingPropertiesForKeys: [.contentModificationDateKey])
       else { continue }

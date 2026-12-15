@@ -87,33 +87,32 @@ theorem bank_safe (ps : List Pos) :
   simp only [h0, bind, Except.bind]
   exact taps_inv st0 i0 ps
 
-/-! ## The app's promises (from promises.sprout), for every sequence of taps
+/-! ## The app's promises
 
-Each theorem is named `promise_<fn>` after the promise it proves; the checker matches
-them by name. -/
-
-/-- A promise holds after every sequence of taps from launch. -/
-def Always (f : State → Except String Bool) : Prop :=
-  ∀ ps : List Pos, ∃ st, (do tapsMsg view update (← init) ps) = .ok st ∧ f st = .ok true
-
-theorem always_of_inv (f : State → Except String Bool) (h : ∀ st, Inv st → f st = .ok true) :
-    Always f := fun ps => by
-  obtain ⟨st, h1, h2⟩ := bank_safe ps
-  exact ⟨st, h1, h st h2⟩
+The promises are predicates over the app's trace (`Promises/BankMessages.lean`). A proof
+of one is a theorem `promise_<name>` saying it holds of every trace from launch. Only
+"never crashes" is proved so far; the facts below are about the state, which is how the
+app works rather than what it promises, so they support those proofs but don't count as
+them. -/
 
 theorem promise_never_crashes (ps : List Pos) :
     ∃ st, (do tapsMsg view update (← init) ps) = .ok st :=
   let ⟨st, h, _⟩ := bank_safe ps; ⟨st, h⟩
 
-theorem promise_balance_never_negative : Always balance_never_negative :=
-  always_of_inv _ fun st ⟨h1, _⟩ => by simp [balance_never_negative, h1, pure, Except.pure]
+/-- After every sequence of taps, the state satisfies `P`. -/
+def Always (P : State → Prop) : Prop :=
+  ∀ ps : List Pos, ∃ st, (do tapsMsg view update (← init) ps) = .ok st ∧ P st
 
-theorem promise_undo_never_overpays : Always undo_never_overpays :=
-  always_of_inv _ fun st ⟨h1, h2, h3, _⟩ => by
-    simp (disch := omega) [undo_never_overpays, chk_ok, h3, bind, Except.bind, pure, Except.pure]
+theorem always_of_inv (P : State → Prop) (h : ∀ st, Inv st → P st) : Always P := fun ps => by
+  obtain ⟨st, h1, h2⟩ := bank_safe ps
+  exact ⟨st, h1, h st h2⟩
 
-theorem promise_amount_in_range : Always amount_in_range :=
-  always_of_inv _ fun st ⟨_, _, _, h4, h5, _⟩ => by
-    simp [amount_in_range, h4, h5, pure, Except.pure]
+theorem balance_nonneg : Always (0 ≤ ·.balance) := always_of_inv _ fun _ h => h.1
+
+theorem refund_bounded : Always fun st => st.balance + st.last ≤ 1234 :=
+  always_of_inv _ fun _ h => h.2.2.1
+
+theorem amount_bounds : Always fun st => 5 ≤ st.amount ∧ st.amount ≤ 100 :=
+  always_of_inv _ fun _ h => ⟨h.2.2.2.1, h.2.2.2.2.1⟩
 
 end Proofs.Bank

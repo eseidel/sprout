@@ -1,6 +1,6 @@
 #!/bin/zsh
 # The slow step: re-emit the app's model, build its proofs, and mark each promise that
-# has a theorem `promise_<fn>` relying on no extra axioms as proved in out/promises.json.
+# has a theorem `promise_<name>` (over every trace) relying on no extra axioms as proved in out/promises.json.
 #
 #     tools/prove APP
 set -e

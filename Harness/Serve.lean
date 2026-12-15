@@ -1,4 +1,5 @@
 import Sprout
+import Promises
 
 /-!
 # Harness: the app server
@@ -7,7 +8,7 @@ Runs an app for the Mac harness (`Harness/Mac`), over stdin and stdout, one line
 way. Outside anything proved.
 
     serve APP_DIR                load every .sprout file in APP_DIR and run it
-    serve --check APP_DIR [--limit N]  check the app's promises against every reachable state
+    serve --check APP_DIR [--limit N]  check the app's promises (Promises/<App>.lean) on the trace to every reachable state
     serve --screens APP_DIR [--limit N]  every distinct screen, to out/screens.json
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
 
@@ -138,7 +139,8 @@ def main (args : List String) : IO UInt32 := do
     let t0 ← IO.monoMsNow
     match ← loadApp dir with
     | .ok p =>
-      let r := Check.check p limit
+      let app := (System.FilePath.mk dir).fileName.getD dir
+      let r := Check.check p (Promises.forApp app) limit
       let ms := (← IO.monoMsNow) - t0
       IO.FS.createDirAll "out"
       let h ← IO.FS.Handle.mk "out/timing.log" .append

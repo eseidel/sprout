@@ -108,12 +108,21 @@ server.
 
 ## Promises
 
-A promise is a statement about every state the app can reach, in English and as a
-function from the state to `Bool`:
+Promises aren't written in Sprout. A promise is a statement about what the app does, as
+anyone outside it could observe: a predicate, in Lean, over the app's whole trace — every
+tap and the button it hit, every request sent, every server reply, every screen drawn.
+It never mentions the app's state or its functions: those are how the app works, and a
+promise written in their terms only restates the code.
 
-    promise "The balance never goes negative."
-    fn balance_never_negative(st: State) -> Bool {
-      return st.balance >= 0;
-    }
+An app's promises are in `Promises/<App>.lean` (`apps/bank-messages` →
+`Promises/BankMessages.lean`), listed by app in `Promises.lean`; `Sprout/Trace.lean` has
+the trace and the helpers for reading it. For example:
 
-Promises usually live in the app's `promises.sprout`.
+    def balanceNeverNegative : Promise where
+      text := "The balance never goes negative."
+      name := "balance_never_negative"
+      holds tr := (tr.now.amountsAfter "BALANCE").all (0 ≤ ·)
+
+The app keeps a promise when it holds of every trace the app can produce. Every prefix of
+a trace is one too, so a promise usually constrains the latest step (`tr.now`) given
+everything before it (`tr.before`). After changing promises, run `lake build serve`.

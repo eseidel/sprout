@@ -341,16 +341,8 @@ def parseProgram : P Program := do
       expect ";"
       prog := { prog with screen := some (w, h) }
     | some (.ident "promise") =>
-      advance
-      let text ← match ← next with
-        | .str s => pure s
-        | t => fail s!"a promise starts with its English text in quotes, got {t.describe}"
-      unless (← peek) == some (.ident "fn") do fail "expected fn after the promise's text"
-      let f ← parseFn
-      unless f.params.length == 1 && f.ret == .bool do
-        fail s!"promise {f.name} must take the state and return Bool"
-      prog := { prog with fns := prog.fns ++ [f], promises := prog.promises ++ [(text, f.name)] }
-    | some t => fail s!"expected screen, struct, enum, fn or promise, got {t.describe}"
+      fail "promises aren't written in Sprout: they are Lean predicates over the app's trace, in Promises/<App>.lean (see Sprout/Trace.lean)"
+    | some t => fail s!"expected uses, screen, struct, enum or fn, got {t.describe}"
   return prog
 
 def parse (src : String) : Except String Program := do

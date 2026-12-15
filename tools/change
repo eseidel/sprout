@@ -9,6 +9,7 @@ cd "${0:A:h}/.."
 app=$1; text=$2
 [[ -n $app && -n $text ]] || { echo "usage: tools/change APP \"ENGLISH\"" >&2; exit 2; }
 mkdir -p apps/$app out
+pfile=Promises/$(python3 -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('-')))" $app).lean
 t0=$(date +%s)
 lake build serve >/dev/null
 t1=$(date +%s)
@@ -17,27 +18,31 @@ echo "change $app: \"${text:0:60}\"" >> out/timing.log
 # the contracts of the servers it uses.
 context=$( {
   echo "=== docs/LANGUAGE.md ==="; cat docs/LANGUAGE.md
+  echo "=== Sprout/Trace.lean ==="; cat Sprout/Trace.lean
+  [[ -f $pfile ]] && { echo "=== $pfile ==="; cat $pfile; }
   for f in apps/$app/*.sprout(N); do echo "=== $f ==="; cat $f; done
   for s in $(sed -n 's/^uses \([a-z_]*\);.*/\1/p' apps/$app/*.sprout(N) | sort -u); do
     echo "=== servers/$s/contract.sprout ==="; cat servers/$s/contract.sprout
   done
 } )
-claude -p --output-format json --allowedTools "Read" "Edit" "Write" "Glob" "Bash(.lake/build/bin/serve --check *)" "Bash(tools/screens *)" -- "
+claude -p --output-format json --allowedTools "Read" "Edit" "Write" "Glob" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" "Bash(tools/screens *)" -- "
 You are changing the sprout app in apps/$app (it may be empty: then you are creating it).
 The request, in the user's words:
 
     $text
 
-The language docs, every .sprout file in apps/$app, and the contract of each server the
-app uses are below, as they are now; don't read them again. Then make the change.
+The language docs, the trace helpers, the app's promises, every .sprout file in apps/$app,
+and the contract of each server the app uses are below, as they are now; don't read them again. Then make the change.
 
 - Use a phone-shaped screen: declare \`screen 96 160;\` if the app has no screen yet.
 - Make it look decent: clear layout, nothing overlapping, text that fits.
 - Server replies can be bad in every way the contract allows. Handle them.
-- Promises are your bookkeeping, in apps/$app/promises.sprout. Add one, without asking,
-  for each thing the user's requests say must always or never happen, and for each rule
-  your design relies on (for example, a move never exceeds the balance). Never weaken or
-  remove one.
+- Promises are your bookkeeping, in $pfile (see Promises in the docs; Sprout/Trace.lean
+  has the helpers). Add one, without asking, for each thing the user's requests say must
+  always or never happen, and for each rule your design relies on (for example, a move
+  never exceeds the balance). A promise is a Lean predicate over what was tapped, sent,
+  replied and shown, never over the app's state or functions. Never weaken or remove one.
+  After editing promises, run: lake build serve
 
 Then run: .lake/build/bin/serve --check apps/$app --limit 10000
 It explores the app's states, tapping every button and trying every reply the contract
