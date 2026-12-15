@@ -16,9 +16,12 @@ enum Msg {
   Swap, Add1, Add10, Add100, Add1000, Clear, All, Send,
 }
 
+// `today` is the latest day any history from the bank has given, for either account, even
+// one that can't be used. It never goes back, though a history's own day can.
 struct State {
   page: Page,
   shown: Account,
+  today: Int,
   checking: Ledger,
   savings: Ledger,
   move: Transfer,
@@ -30,6 +33,7 @@ fn init(inout ctx: Ctx) -> State {
   return State {
     page: Page.Home,
     shown: Account.Checking,
+    today: 0,
     checking: no_ledger(Status.Loading),
     savings: no_ledger(Status.Loading),
     move: no_transfer(),
@@ -137,6 +141,9 @@ fn on_bank(st: State, req: BankRequest, reply: BankReply, inout ctx: Ctx) -> Sta
   if req.kind != Kind.Transfer {
     let l = received(ledger(st, req.account), req.kind, reply, moving(st));
     set_ledger(&next, req.account, l);
+    if reply.ok {
+      next.today = max(st.today, reply.today);
+    }
     if status(l) == Status.Ready && !paused(l) {
       ask(&ctx.bank, watch(req.account, ledger_version(l)));
     }
@@ -144,9 +151,8 @@ fn on_bank(st: State, req: BankRequest, reply: BankReply, inout ctx: Ctx) -> Sta
   }
   if reply.ok {
     // Show the move at once.
-    let day = today(st);
-    set_ledger(&next, req.account, record(ledger(st, req.account), day, 0 - req.amount));
-    set_ledger(&next, req.to, record(ledger(next, req.to), day, req.amount));
+    set_ledger(&next, req.account, record(ledger(st, req.account), st.today, 0 - req.amount));
+    set_ledger(&next, req.to, record(ledger(next, req.to), st.today, req.amount));
   }
   next.move = answered(st.move, reply.ok);
   resume(&next, &ctx);
@@ -194,15 +200,10 @@ fn any_broken(st: State) -> Bool {
   return status(st.checking) == Status.Failed || status(st.savings) == Status.Failed;
 }
 
-// The latest day the bank has told us about for either account. One account's history
-// can be days older than the other's: the bank sends it only when that account changes.
-fn today(st: State) -> Int {
-  return max(ledger_day(st.checking), ledger_day(st.savings));
-}
-
-// An account's last 30 days, as shown.
+// An account's last 30 days, as shown. Its own history can be older than today: the bank
+// sends one only when that account changes.
 fn recent(st: State, a: Account) -> Ledger {
-  return as_of(ledger(st, a), today(st));
+  return as_of(ledger(st, a), st.today);
 }
 
 // Both accounts' last 30 days together. Only means something when both are ready.

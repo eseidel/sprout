@@ -34,4 +34,47 @@ def received_holds : Prop := ∀ old kind reply moving l n,
 def record_holds : Prop := ∀ l day amount l' n,
   «record» l day amount = .ok l' → Holds l' n → Holds l (n - amount)
 
+/-! ## The transactions -/
+
+/-- An entry, as the bank would report it: its day and amount. -/
+def row (e : Entry) : Int × Int := (e.day, e.amount)
+
+/-- Asking for updates again changes nothing that can be seen. -/
+def resumed_keeps : Prop := ∀ l l', «resumed» l = .ok l' →
+  «status» l' = «status» l ∧ «entries» l' = «entries» l
+
+/-- Recording a transfer adds one entry, and changes no other. -/
+def record_adds : Prop := ∀ l day amount l', «record» l day amount = .ok l' →
+  «status» l' = «status» l ∧ ∃ es e, «entries» l = .ok es ∧ «entries» l' = .ok (es ++ [e]) ∧
+    row e = (day, amount)
+
+/-- After a reply, a known account lists just what the bank sent, none of it from after the
+bank's day, or, if a Watch failed, what it did before. -/
+def received_entries : Prop := ∀ old kind reply moving l es,
+  «received» old kind reply moving = .ok l → «status» l = .ok .Ready → «entries» l = .ok es →
+    (reply.ok = true ∧ (es.map row).Perm (reply.txns.map fun t => (t.day, t.amount)) ∧
+      ∀ e ∈ es, e.day ≤ reply.today ∧ -9999999 ≤ e.amount ∧ e.amount ≤ 9999999) ∨
+    (reply.ok = false ∧ kind = .Watch ∧ «status» old = .ok .Ready ∧ «entries» old = .ok es)
+
+/-- A history nobody could doubt: nothing in it is from outside its 30 days, it isn't
+overdrawn, and all its amounts together are no more than $9,999,999. -/
+def Sound (r : BankReply) : Prop :=
+  r.ok = true ∧ 0 ≤ r.today ∧ 0 ≤ told r ∧
+  (∀ t ∈ r.txns, 0 ≤ t.day ∧ r.today - 29 ≤ t.day ∧ t.day ≤ r.today) ∧
+  (r.opening.natAbs : Int) + (r.txns.map fun t => (t.amount.natAbs : Int)).sum ≤ 9999999
+
+/-- Such a history makes the account known, if no transfer was under way. -/
+def received_sound : Prop := ∀ old kind reply l,
+  «received» old kind reply false = .ok l → Sound reply → «status» l = .ok .Ready
+
+/-- A failed Watch leaves a known account known. -/
+def received_failed_watch : Prop := ∀ old reply moving l,
+  «received» old .Watch reply moving = .ok l → reply.ok = false → «status» old = .ok .Ready →
+    «status» l = .ok .Ready
+
+/-- An account as of a day lists its entries from the 30 days ending then, in order. -/
+def as_of_lists : Prop := ∀ l day l', «as_of» l day = .ok l' →
+  «status» l' = «status» l ∧ «ledger_day» l' = .ok day ∧
+    ∃ es, «entries» l = .ok es ∧ «entries» l' = .ok (es.filter fun e => day - 29 ≤ e.day)
+
 end Bank.Spec.Ledger
