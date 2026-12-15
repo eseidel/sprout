@@ -8,6 +8,7 @@ way. Outside anything proved.
 
     serve APP_DIR                load every .sprout file in APP_DIR and run it
     serve --check APP_DIR [--limit N]  check the app's promises against every reachable state
+    serve --screens APP_DIR [--limit N]  every distinct screen, to out/screens.json
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
 
 Requests: `reset`, `tap X Y` (a pixel, `y` up), `tick` (time passes at the stand-in
@@ -161,6 +162,26 @@ def main (args : List String) : IO UInt32 := do
       IO.FS.createDirAll "out"
       IO.FS.writeFile "out/promises.json" ("[" ++ ",".intercalate json.toList ++ "]\n")
       return 0
+    | .error e => IO.eprintln e; return 1
+  | "--screens" :: dir :: rest =>
+    let limit := match rest with
+      | ["--limit", n] => n.toNat?.getD 20000
+      | _ => 20000
+    match ← loadApp dir with
+    | .ok p =>
+      match Check.screens p limit with
+      | .ok ss =>
+        let rows := ss.map fun (w, evs) =>
+          let steps := " ".intercalate (evs.map (·.show))
+          let texts := match view p w.st with
+            | .ok items => (itemsJson items 0 0).take 6
+            | .error _ => []
+          s!"\{\"steps\":{steps.quote},\"frame\":{(render p w.st).quote},\"items\":[{",".intercalate texts}]}"
+        IO.FS.createDirAll "out"
+        IO.FS.writeFile "out/screens.json" ("[" ++ ",\n".intercalate rows ++ "]\n")
+        IO.println s!"{ss.length} distinct screens"
+        return 0
+      | .error e => IO.eprintln e; return 1
     | .error e => IO.eprintln e; return 1
   | ["--emit", dir, ns] =>
     match ← loadApp dir with

@@ -110,6 +110,7 @@ struct ContentView: View {
   @ObservedObject var model: Model
   @State private var hover: Tap?
   @State private var newPromise = ""
+  @State private var showScreens = false
   var scale: CGFloat { (model.frame?.height ?? 80) > 100 ? 4 : 6 }
 
   var body: some View {
@@ -118,6 +119,37 @@ struct ContentView: View {
       sidebar.frame(width: 360)
     }
     .padding(16)
+    .sheet(isPresented: $showScreens) { screensView }
+  }
+
+  /// Every distinct screen the app can show; click one to go there.
+  var screensView: some View {
+    VStack(alignment: .leading) {
+      HStack {
+        Text("\(model.screens.count) screens").font(.headline)
+        Spacer()
+        Button("Done") { showScreens = false }
+      }
+      ScrollView {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(110)), count: 8), spacing: 12) {
+          ForEach(Array(model.screens.enumerated()), id: \.offset) { i, s in
+            VStack(spacing: 2) {
+              if let img = s.image {
+                Image(decorative: img, scale: 1).resizable().interpolation(.none)
+                  .frame(width: 96, height: 160).border(Color.gray)
+              }
+              Text("\(i + 1)").font(.caption2)
+            }
+            .onTapGesture {
+              model.show(s, number: i + 1)
+              showScreens = false
+            }
+          }
+        }
+      }
+    }
+    .padding()
+    .frame(width: 960, height: 640)
   }
 
   @ViewBuilder var screen: some View {
@@ -213,7 +245,8 @@ struct ContentView: View {
         Button("Reset") { model.reset() }
         Button("Undo") { model.undo() }.disabled(model.taps.isEmpty)
         Button("Reload") { model.reload() }
-        Toggle("Live bank", isOn: $model.live).toggleStyle(.checkbox)
+        Button("Screens") { model.loadScreens(); showScreens = true }
+        Toggle("Live", isOn: $model.live).toggleStyle(.checkbox)
       }
       .disabled(model.busy)
       Text(model.status).font(.caption).foregroundStyle(.secondary)

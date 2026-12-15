@@ -1,0 +1,49 @@
+#!/bin/zsh
+# Every distinct screen an app can show, as out/screens.json (with the steps to reach
+# each) and a contact sheet, out/screens.png, numbered in the same order.
+#
+#     tools/screens APP
+set -e
+cd "${0:A:h}/.."
+app=$1
+lake build serve >/dev/null
+.lake/build/bin/serve --screens apps/$app
+python3 - <<'PY'
+import json, struct, zlib
+pal = [(0,0,0),(0,0,255),(0,170,0),(0,200,200),(220,0,0),(200,0,200),(240,220,0),(255,255,255)]
+ss = json.load(open('out/screens.json'))
+frames = []
+for s in ss:
+    _, w, h, px = s['frame'].split(' ')
+    frames.append((int(w), int(h), px))
+w, h = frames[0][0], frames[0][1]
+scale, gap, cols = 2, 12, 8
+rows = (len(frames) + cols - 1) // cols
+W = cols * (w * scale + gap) + gap
+H = rows * (h * scale + gap + 12) + gap
+img = [[(200, 200, 200)] * W for _ in range(H)]
+# 3x5 digits for the screen numbers
+D = {'0':"111101101101111",'1':"010110010010111",'2':"111001111100111",'3':"111001111001111",
+     '4':"101101111001001",'5':"111100111001111",'6':"111100111101111",'7':"111001001001001",
+     '8':"111101111101111",'9':"111101111001111"}
+for n, (fw, fh, px) in enumerate(frames):
+    ox = gap + (n % cols) * (w * scale + gap)
+    oy = gap + (n // cols) * (h * scale + gap + 12) + 12
+    for i, ch in enumerate(str(n + 1)):
+        for k, bit in enumerate(D[ch]):
+            if bit == '1':
+                for dy in range(2):
+                    for dx in range(2):
+                        img[oy - 11 + (k // 3) * 2 + dy][ox + i * 8 + (k % 3) * 2 + dx] = (0, 0, 0)
+    for y in range(fh):
+        for x in range(fw):
+            c = pal[int(px[y * fw + x])]
+            for dy in range(scale):
+                for dx in range(scale):
+                    img[oy + y * scale + dy][ox + x * scale + dx] = c
+raw = b''.join(b'\x00' + bytes(v for p in row for v in p) for row in img)
+def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
+open('out/screens.png', 'wb').write(png)
+print(f"out/screens.png: {len(frames)} screens")
+PY

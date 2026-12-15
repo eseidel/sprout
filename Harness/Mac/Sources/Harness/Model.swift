@@ -66,6 +66,17 @@ struct PromiseResult: Decodable, Identifiable {
 }
 
 /// One step of the session: a tap, or (`Tap.tick`) time passing at the stand-in servers.
+/// One distinct screen the app can show, and the steps that reach it (`serve --screens`).
+struct ScreenShot: Decodable, Identifiable {
+  let steps: String
+  let frame: String
+  var id: String { steps + frame.prefix(0) }
+  var image: CGImage? { Frame(reply: frame)?.image }
+  var requests: [String] {
+    PromiseResult(text: "", fn: "", status: "", taps: steps, why: nil, states: nil).steps
+  }
+}
+
 struct Tap: Hashable, Codable {
   let x: Int
   let y: Int
@@ -321,10 +332,39 @@ final class Model: ObservableObject {
     }
   }
 
+  @Published var screens: [ScreenShot] = []
+
+  /// Find every distinct screen the app can show (`tools/screens`).
+  func loadScreens() {
+    let repo = self.repo, app = self.app
+    promiseStatus = "Finding every screen…"
+    Task {
+      let (code, out) = (try? await background {
+        run([repo.appendingPathComponent("tools/screens").path, app], cwd: repo)
+      }) ?? (-1, "did not run")
+      if code == 0, let data = try? Data(contentsOf: repo.appendingPathComponent("out/screens.json")),
+        let ss = try? JSONDecoder().decode([ScreenShot].self, from: data)
+      {
+        screens = ss
+        promiseStatus = "\(ss.count) distinct screens"
+      } else {
+        promiseStatus = "Screens failed: \(out.suffix(300))"
+      }
+    }
+  }
+
+  /// Go to one of those screens, replaying the steps that reach it.
+  func show(_ s: ScreenShot, number: Int) {
+    replaySteps(s.requests, done: "Screen \(number)")
+  }
+
   /// Replay a counterexample from launch, one tap at a time, so you can watch it break.
   func replay(_ p: PromiseResult) {
+    replaySteps(p.steps, done: "Broke: \(p.text)")
+  }
+
+  func replaySteps(_ steps: [String], done: String) {
     guard let srv = server, !busy else { return }
-    let steps = p.steps
     busy = true
     taps = []
     status = "Replaying \(steps.count) steps"
@@ -340,11 +380,13 @@ final class Model: ObservableObject {
             taps.append(Tap(x: x, y: y))
           }
           show(reply)
-          try await Task.sleep(nanoseconds: steps.count > 40 ? 30_000_000 : 150_000_000)
+          if done.hasPrefix("Broke") {
+            try await Task.sleep(nanoseconds: steps.count > 40 ? 30_000_000 : 150_000_000)
+          }
         }
         _ = try await background { try srv.request("fake on") }
         saveSession()
-        status = "Broke after \(steps.count) steps: \(p.text)"
+        status = "\(done) (\(steps.count) steps)"
       } catch {
         status = "Error: \(error)"
       }

@@ -22,7 +22,7 @@ context=$( {
     echo "=== servers/$s/contract.sprout ==="; cat servers/$s/contract.sprout
   done
 } )
-claude -p --output-format json --allowedTools "Read" "Edit" "Write" "Glob" "Bash(.lake/build/bin/serve --check *)" -- "
+claude -p --output-format json --allowedTools "Read" "Edit" "Write" "Glob" "Bash(.lake/build/bin/serve --check *)" "Bash(tools/screens *)" -- "
 You are changing the sprout app in apps/$app (it may be empty: then you are creating it).
 The request, in the user's words:
 
@@ -43,8 +43,14 @@ Then run: .lake/build/bin/serve --check apps/$app --limit 10000
 It explores the app's states, tapping every button and trying every reply the contract
 allows. Fix anything it reports as broken, including crashes, by fixing the app.
 
+Then look at the app: run tools/screens $app, which draws every distinct screen the app
+can show into out/screens.png (numbered; out/screens.json has the steps to reach each),
+and read that image. Fix overlapping or clipped text, misaligned layout, and screens a
+person would find confusing.
+
 Finish with a read-back for the user, in plain words, at most 6 lines:
-- the decisions you made that they might want to change (the most important first);
+- the decisions you made that they might want to change (the most important first),
+  naming a screen by its number in out/screens.png where that helps;
 - then one line: \"Also handled: ...\" listing the smaller details briefly.
 Mention promises only as a count of those you added, unless one blocked the change.
 
