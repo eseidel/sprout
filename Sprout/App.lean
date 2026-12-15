@@ -51,9 +51,17 @@ An app that `uses bank;` gets `ctx: Ctx`, a record holding one capability per se
 and `update` take `inout ctx: Ctx`. Each server reply arrives later through
 `fn on_bank(st: State, req: Request, reply: Reply, inout ctx: Ctx) -> State`.
 
-A server lives in `servers/<name>/`: its contract, `fn <name>_replies(req) -> List`
-(every reply it may send to `req`), and optionally a stand-in server,
-`fn <name>_serve(req) -> Reply` (one reply the contract allows).
+A server lives in `servers/<name>/`. Its contract has `fn <name>_replies(req) -> List`
+(example replies, including bad ones, that the checker tries) and
+`fn <name>_allows(req, reply) -> Bool` (the rule every reply follows). A stand-in server
+for trying apps is either stateless, `fn <name>_serve(req) -> Reply`, or has its own state:
+
+* `fn <name>_start() -> S`;
+* `fn <name>_handle(srv: S, req) -> Step`, where `Step` has fields `server`, `answered`
+  and `reply`: a request it doesn't answer yet waits, and is offered again later;
+* `fn <name>_tick(srv: S) -> S`: time passes (other activity at the bank).
+
+Stand-in servers aren't proved. Every reply they send is checked against `_allows`.
 -/
 
 /-- Everything the platform keeps for a running app. -/
@@ -62,6 +70,8 @@ structure World where
   ctx : Value
   /-- Requests sent and not yet answered: the server and the request. -/
   pending : List (String × Value) := []
+  /-- The stand-in servers' own state, by server. -/
+  servers : List (String × Value) := []
   deriving Inhabited
 
 def World.show (w : World) : String :=
@@ -127,15 +137,66 @@ def deliver (p : Program) (w : World) (k : Nat) (reply : Value) : M World := do
   let (st, finals) ← callFn p fuel s!"on_{s}" [w.st, req, reply, w.ctx] [false, false, false, true]
   pure (collect p { w with st } (finals.getD 3 w.ctx))
 
-/-- Let the stand-in servers answer everything pending, oldest first. -/
+def hasFn (p : Program) (f : String) : Bool := (p.findFn f).isSome
+
+/-- Start the stand-in servers that keep state. -/
+def startServers (p : Program) (w : World) : M World := do
+  let mut servers := []
+  for s in p.uses do
+    if hasFn p s!"{s}_start" then
+      let (srv, _) ← callFn p fuel s!"{s}_start" [] []
+      servers := servers ++ [(s, srv)]
+  pure { w with servers }
+
+/-- Check a stand-in's reply against its contract. -/
+def conforms (p : Program) (s : String) (req reply : Value) : M Unit := do
+  unless hasFn p s!"{s}_allows" do return
+  match ← callFn p fuel s!"{s}_allows" [req, reply] [false, false] with
+  | (.bool true, _) => pure ()
+  | _ => throw s!"the stand-in {s} server broke its contract: {reply.show} in reply to {req.show}"
+
+/-- Offer pending request `k` to its stand-in server: the reply, if it answers now. -/
+def offer (p : Program) (w : World) (k : Nat) : M (World × Option Value) := do
+  let some (s, req) := w.pending[k]? | throw s!"no pending request {k}"
+  match w.servers.lookup s with
+  | some srv =>
+    let (step, _) ← callFn p fuel s!"{s}_handle" [srv, req] [false, false]
+    let srv' ← getField step "server"
+    let w := { w with servers := w.servers.map fun (n, v) => if n == s then (n, srv') else (n, v) }
+    match ← getField step "answered" with
+    | .bool true => pure (w, some (← getField step "reply"))
+    | _ => pure (w, none)
+  | none =>
+    if hasFn p s!"{s}_serve" then
+      let (reply, _) ← callFn p fuel s!"{s}_serve" [req] [false]
+      pure (w, some reply)
+    else pure (w, none)
+
+/-- Let the stand-in servers answer what they will, oldest first, until nothing changes. -/
 def serveAll (p : Program) (w : World) : M World := do
   let mut w := w
   for _ in [0:100] do
-    match w.pending.head? with
-    | none => break
-    | some (s, req) =>
-      let (reply, _) ← callFn p fuel s!"{s}_serve" [req] [false]
-      w ← deliver p w 0 reply
+    let mut answered := false
+    for k in [0:w.pending.length] do
+      let (w', reply) ← offer p w k
+      w := w'
+      if let some r := reply then
+        let some (s, req) := w.pending[k]? | break
+        conforms p s req r
+        w ← deliver p w k r
+        answered := true
+        break
+    unless answered do break
   pure w
+
+/-- Time passes at the stand-in servers; then they answer what they will. -/
+def tickW (p : Program) (w : World) : M World := do
+  let mut servers := []
+  for (s, srv) in w.servers do
+    if hasFn p s!"{s}_tick" then
+      let (srv', _) ← callFn p fuel s!"{s}_tick" [srv] [false]
+      servers := servers ++ [(s, srv')]
+    else servers := servers ++ [(s, srv)]
+  serveAll p { w with servers }
 
 end Sprout

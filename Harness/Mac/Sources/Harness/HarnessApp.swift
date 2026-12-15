@@ -161,7 +161,12 @@ struct ContentView: View {
         Spacer()
         Button("Prove") { model.prove() }.controlSize(.small)
       }
-      ForEach(model.promises) { p in
+      let shown = model.promises.filter { $0.fn != "never_crashes" || $0.status == "broken" }
+      let mine = model.promises.filter { $0.fn != "never_crashes" }
+      Text("\(mine.count) promises: \(mine.filter { $0.status == "broken" }.count) broken, \(mine.filter { $0.status == "proved" }.count) proved")
+        .font(.caption).foregroundStyle(.secondary)
+      DisclosureGroup("Show") {
+      ForEach(shown) { p in
         HStack(alignment: .top, spacing: 6) {
           Text(p.status == "broken" ? "✗" : p.status == "proved" ? "✓" : "◐")
             .foregroundStyle(p.status == "broken" ? .red : p.status == "proved" ? .green : .orange)
@@ -178,6 +183,8 @@ struct ContentView: View {
           }
         }
       }
+      }
+      .font(.caption)
       HStack {
         TextField("Ask for a change", text: $newPromise, axis: .vertical).onSubmit(ask)
         Button("Ask", action: ask).disabled(newPromise.isEmpty)
@@ -206,6 +213,7 @@ struct ContentView: View {
         Button("Reset") { model.reset() }
         Button("Undo") { model.undo() }.disabled(model.taps.isEmpty)
         Button("Reload") { model.reload() }
+        Toggle("Live bank", isOn: $model.live).toggleStyle(.checkbox)
       }
       .disabled(model.busy)
       Text(model.status).font(.caption).foregroundStyle(.secondary)
@@ -215,7 +223,7 @@ struct ContentView: View {
       ScrollView {
         VStack(alignment: .leading) {
           ForEach(Array(model.taps.enumerated()), id: \.offset) { i, t in
-            Text("\(i + 1). \(t.x), \(t.y)").font(.caption.monospaced())
+            Text("\(i + 1). \(t.label)").font(.caption.monospaced())
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

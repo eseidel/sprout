@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Ask an agent to change an app, in plain English. It edits apps/APP, keeps the app's
-# promises, adds promises for anything the request says must always or never happen,
-# and checks the result. Its last lines read back what it decided.
+# promises and adds its own, and checks the result. Its last lines read back what it
+# decided. Timings go to out/timing.log.
 #
 #     tools/change APP "Show my transactions."
 set -e
@@ -9,8 +9,11 @@ cd "${0:A:h}/.."
 app=$1; text=$2
 [[ -n $app && -n $text ]] || { echo "usage: tools/change APP \"ENGLISH\"" >&2; exit 2; }
 mkdir -p apps/$app out
+t0=$(date +%s)
 lake build serve >/dev/null
-claude -p --allowedTools "Read" "Edit" "Write" "Glob" "Bash(.lake/build/bin/serve --check *)" -- "
+t1=$(date +%s)
+echo "change $app: \"${text:0:60}\"" >> out/timing.log
+claude -p --output-format json --allowedTools "Read" "Edit" "Write" "Glob" "Bash(.lake/build/bin/serve --check *)" -- "
 You are changing the sprout app in apps/$app (it may be empty: then you are creating it).
 The request, in the user's words:
 
@@ -22,14 +25,26 @@ the app uses (servers/<name>/contract.sprout). Then make the change.
 - Use a phone-shaped screen: declare \`screen 96 160;\` if the app has no screen yet.
 - Make it look decent: clear layout, nothing overlapping, text that fits.
 - Server replies can be bad in every way the contract allows. Handle them.
-- Never weaken or remove a promise in apps/$app/promises.sprout. If the request says
-  something must always or never happen, add a promise for it there, with the user's
-  words as its text.
+- Promises are your bookkeeping, in apps/$app/promises.sprout. Add one, without asking,
+  for each thing the user's requests say must always or never happen, and for each rule
+  your design relies on (for example, a move never exceeds the balance). Never weaken or
+  remove one.
 
-Then run: .lake/build/bin/serve --check apps/$app
+Then run: .lake/build/bin/serve --check apps/$app --limit 10000
 It explores the app's states, tapping every button and trying every reply the contract
 allows. Fix anything it reports as broken, including crashes, by fixing the app.
 
 Finish with a read-back for the user, in plain words, at most 6 lines:
 - the decisions you made that they might want to change (the most important first);
-- then one line: \"Also handled: ...\" listing the smaller details briefly." < /dev/null | tee out/change.txt
+- then one line: \"Also handled: ...\" listing the smaller details briefly.
+Mention promises only as a count of those you added, unless one blocked the change." < /dev/null > out/change.json
+t2=$(date +%s)
+python3 - <<'PY'
+import json
+r = json.load(open('out/change.json'))
+open('out/change.txt', 'w').write(r.get('result', ''))
+print(r.get('result', ''))
+with open('out/timing.log', 'a') as f:
+    f.write(f"agent {r.get('duration_ms', 0)/1000:.0f} s, model {r.get('duration_api_ms', 0)/1000:.0f} s, {r.get('num_turns')} turns, ${r.get('total_cost_usd', 0):.2f}\n")
+PY
+echo "build $((t1 - t0)) s, total $((t2 - t0)) s" >> out/timing.log

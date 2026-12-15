@@ -65,9 +65,15 @@ struct PromiseResult: Decodable, Identifiable {
   }
 }
 
+/// One step of the session: a tap, or (`Tap.tick`) time passing at the stand-in servers.
 struct Tap: Hashable, Codable {
   let x: Int
   let y: Int
+
+  static let tick = Tap(x: -1, y: -1)
+  var isTick: Bool { self == Tap.tick }
+  var request: String { isTick ? "tick" : "tap \(x) \(y)" }
+  var label: String { isTick ? "time passes" : "\(x), \(y)" }
 }
 
 /// The harness's state: the running app, the taps since launch, and the build.
@@ -120,6 +126,7 @@ final class Model: ObservableObject {
     timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       Task { @MainActor in self?.watch() }
     }
+    startClock()
   }
 
   /// Off the main thread.
@@ -153,7 +160,7 @@ final class Model: ObservableObject {
           let srv = try Server(binary: binary, args: ["apps/\(app)"], cwd: repo)
           var reply = try srv.request("reset")
           for t in taps where !reply.hasPrefix("error") {
-            reply = try srv.request("tap \(t.x) \(t.y)")
+            reply = try srv.request(t.request)
           }
           return (srv, reply)
         }
@@ -190,12 +197,38 @@ final class Model: ObservableObject {
     }
   }
 
+  /// Whether the stand-in servers' clock runs (every few seconds, time passes).
+  @Published var live = true
+
+  /// Does the app talk to a server? Then its clock is worth running.
+  var usesServers: Bool {
+    let dir = repo.appendingPathComponent("apps/\(app)")
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+    return files.contains { name in
+      guard name.hasSuffix(".sprout"),
+        let src = try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
+      else { return false }
+      return src.contains("\nuses ") || src.hasPrefix("uses ")
+    }
+  }
+
+  private var clock: Timer?
+
+  func startClock() {
+    clock = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.live, !self.busy, self.usesServers else { return }
+        self.tap(.tick)
+      }
+    }
+  }
+
   func tap(_ t: Tap) {
     guard !busy, server != nil else { return }
     taps.append(t)
-    status = "Tap \(t.x), \(t.y)"
+    status = t.isTick ? "Time passes at the bank" : "Tap \(t.x), \(t.y)"
     saveSession()
-    send("tap \(t.x) \(t.y)")
+    send(t.request)
   }
 
   func reset() {
@@ -215,7 +248,7 @@ final class Model: ObservableObject {
       do {
         let reply = try await background {
           var reply = try srv.request("reset")
-          for t in taps { reply = try srv.request("tap \(t.x) \(t.y)") }
+          for t in taps { reply = try srv.request(t.request) }
           return reply
         }
         show(reply)

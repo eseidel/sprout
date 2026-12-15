@@ -1,0 +1,29 @@
+// What must be true in every state the app can reach.
+
+promise "The confirmation names the amount and the accounts the money really moved between."
+fn confirmation_matches_move(st: State) -> Bool {
+  if st.stage != Stage.Done {
+    return true;
+  }
+  return last_move_is(ledger(st, st.from), 0 - st.amount)
+    && last_move_is(ledger(st, other(st.from)), st.amount);
+}
+
+fn last_move_is(l: Ledger, amount: Int) -> Bool {
+  if len(l.entries) == 0 {
+    return false;
+  }
+  let e = at(l.entries, len(l.entries) - 1);
+  return e.moved && e.amount == amount;
+}
+
+promise "A move never exceeds what the account holds."
+fn move_within_balance(st: State) -> Bool {
+  return st.stage != Stage.Sending || (st.amount > 0 && st.amount <= most_movable(st));
+}
+
+// So an account with nothing to move is empty, as the move page says, not overdrawn.
+promise "Neither account's balance goes below zero."
+fn balances_not_negative(st: State) -> Bool {
+  return balance(st.checking) >= 0 && balance(st.savings) >= 0;
+}

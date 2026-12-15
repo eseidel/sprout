@@ -10,7 +10,8 @@ way. Outside anything proved.
     serve --check APP_DIR [--limit N]  check the app's promises against every reachable state
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
 
-Requests: `reset`, `tap X Y` (a pixel, `y` up), `reply K I` (answer pending request K
+Requests: `reset`, `tap X Y` (a pixel, `y` up), `tick` (time passes at the stand-in
+servers), `reply K I` (answer pending request K
 with its contract's reply I), `fake on|off` (whether stand-in servers answer requests
 at once; on by default), `frame`, `state`, `items` (the text and buttons on screen, as
 JSON). Frames are answered
@@ -84,9 +85,13 @@ partial def loop (p : Program) (w : Option World) (fake : Bool) : IO Unit := do
     | .error e => say s!"error {what}: {e}"; loop p w fake
   match line.trimAscii.toString.splitOn " " with
   | ["reset"] =>
-    match launchW p >>= settle with
+    match (launchW p >>= startServers p) >>= settle with
     | .ok w => say (render p w.st); loop p (some w) fake
     | .error e => say s!"error init: {e}"; loop p none fake
+  | ["tick"] =>
+    match w with
+    | some cur => step (tickW p cur) "tick"
+    | none => say "error not running"; loop p w fake
   | ["fake", "on"] => say "ok"; loop p w true
   | ["fake", "off"] => say "ok"; loop p w false
   | ["frame"] =>
@@ -129,9 +134,14 @@ def main (args : List String) : IO UInt32 := do
     let limit := match rest with
       | ["--limit", n] => n.toNat?.getD 100000
       | _ => 100000
+    let t0 ← IO.monoMsNow
     match ← loadApp dir with
     | .ok p =>
       let r := Check.check p limit
+      let ms := (← IO.monoMsNow) - t0
+      IO.FS.createDirAll "out"
+      let h ← IO.FS.Handle.mk "out/timing.log" .append
+      h.putStrLn s!"check {dir} {r.states} states {ms} ms"
       let scope := if r.complete then s!"all {r.states} reachable states" else s!"{r.states} states, not all"
       IO.println s!"explored {scope}"
       let mut json : Array String := #[]
