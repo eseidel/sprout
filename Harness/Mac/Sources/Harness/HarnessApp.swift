@@ -119,38 +119,9 @@ struct ContentView: View {
       sidebar.frame(width: 360)
     }
     .padding(16)
-    .sheet(isPresented: $showScreens) { screensView }
+    .sheet(isPresented: $showScreens) { ScreensView(model: model, shown: $showScreens) }
   }
 
-  /// Every distinct screen the app can show; click one to go there.
-  var screensView: some View {
-    VStack(alignment: .leading) {
-      HStack {
-        Text("\(model.screens.count) screens").font(.headline)
-        Spacer()
-        Button("Done") { showScreens = false }
-      }
-      ScrollView {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(110)), count: 8), spacing: 12) {
-          ForEach(Array(model.screens.enumerated()), id: \.offset) { i, s in
-            VStack(spacing: 2) {
-              if let img = s.image {
-                Image(decorative: img, scale: 1).resizable().interpolation(.none)
-                  .frame(width: 96, height: 160).border(Color.gray)
-              }
-              Text("\(i + 1)").font(.caption2)
-            }
-            .onTapGesture {
-              model.show(s, number: i + 1)
-              showScreens = false
-            }
-          }
-        }
-      }
-    }
-    .padding()
-    .frame(width: 960, height: 640)
-  }
 
   @ViewBuilder var screen: some View {
     if let f = model.frame, let img = f.image {
@@ -274,5 +245,41 @@ struct ContentView: View {
       }
       Spacer()
     }
+  }
+}
+
+/// Every distinct screen the app can show; click one to go there.
+struct ScreensView: View {
+  @ObservedObject var model: Model
+  @Binding var shown: Bool
+
+  var body: some View {
+    VStack(alignment: .leading) {
+      HStack {
+        Text(model.findingScreens ? "Finding every screen…" : "\(model.screens.count) screens")
+          .font(.headline)
+        Spacer()
+        Button("Done") { shown = false }
+      }
+      ScrollView {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(110)), count: 8), spacing: 12) {
+          ForEach(Array(model.screens.enumerated()), id: \.offset) { i, s in
+            VStack(spacing: 2) {
+              if let img = s.image {
+                Image(decorative: img, scale: 1).resizable().interpolation(.none)
+                  .frame(width: 96, height: 160).border(Color.gray)
+              }
+              Text("\(i + 1)").font(.caption2)
+            }
+            .onTapGesture {
+              model.show(s, number: i + 1)
+              shown = false
+            }
+          }
+        }
+      }
+    }
+    .padding()
+    .frame(width: 960, height: 640)
   }
 }

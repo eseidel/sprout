@@ -333,12 +333,14 @@ final class Model: ObservableObject {
   }
 
   @Published var screens: [ScreenShot] = []
+  @Published var findingScreens = false
 
   /// Find every distinct screen the app can show (`tools/screens`).
   func loadScreens() {
     let repo = self.repo, app = self.app
-    promiseStatus = "Finding every screen…"
+    findingScreens = true
     Task {
+      defer { findingScreens = false }
       let (code, out) = (try? await background {
         run([repo.appendingPathComponent("tools/screens").path, app], cwd: repo)
       }) ?? (-1, "did not run")
@@ -346,8 +348,8 @@ final class Model: ObservableObject {
         let ss = try? JSONDecoder().decode([ScreenShot].self, from: data)
       {
         screens = ss
-        promiseStatus = "\(ss.count) distinct screens"
       } else {
+        screens = []
         promiseStatus = "Screens failed: \(out.suffix(300))"
       }
     }
