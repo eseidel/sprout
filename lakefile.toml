@@ -6,7 +6,16 @@ defaultTargets = ["Sprout", "serve"]
 name = "Sprout"
 globs = ["Sprout.*"]
 
+[[lean_lib]]
+name = "Proofs"
+globs = ["Proofs.*"]
+
 # Runs an app for the Mac harness (Harness/Mac).
 [[lean_exe]]
 name = "serve"
 root = "Harness.Serve"
+
+# Differential test: Bank's clean model against the interpreter.
+[[lean_exe]]
+name = "bank-diff"
+root = "Proofs.Bank.Diff"

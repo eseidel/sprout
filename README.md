@@ -33,3 +33,13 @@ The same Bank app, two ways for a button to change state:
   `fn update(st: State, m: Msg) -> State` returns the new state.
 - **handlers** (`apps/bank-handlers`): a button carries a function,
   `fn on_pay(inout st: State)`, which changes the state it is handed and nothing else.
+
+## Proofs
+
+`serve --emit APP_DIR NS` translates an app into plain Lean functions (`Sprout/Emit.lean`).
+`Proofs/Bank/Props.lean` proves that for every sequence of taps, Bank never crashes and
+its balance never goes negative. `lake exe bank-diff` checks the translation against the
+interpreter on random taps.
+
+    .lake/build/bin/serve --emit apps/bank-messages Proofs.Bank > Proofs/Bank/Model.lean
+    lake build Proofs && lake exe bank-diff

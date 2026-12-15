@@ -6,7 +6,8 @@ import Sprout
 Runs an app for the Mac harness (`Harness/Mac`), over stdin and stdout, one line each
 way. Outside anything proved.
 
-    serve APP_DIR        load every .sprout file in APP_DIR and run it
+    serve APP_DIR                load every .sprout file in APP_DIR and run it
+    serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
 
 Requests: `reset`, `tap X Y` (a pixel, `y` up), `frame`, `state`, `items` (the
 text and buttons on screen, as JSON). Frames are answered
@@ -95,6 +96,12 @@ partial def failLoop (msg : String) : IO Unit := do
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | ["--emit", dir, ns] =>
+    match ← loadApp dir with
+    | .ok p => match Emit.program p ns with
+      | .ok src => IO.print src; return 0
+      | .error e => IO.eprintln e; return 1
+    | .error e => IO.eprintln e; return 1
   | [dir] =>
     match ← loadApp dir with
     | .ok p => loop p none
