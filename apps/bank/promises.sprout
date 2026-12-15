@@ -28,6 +28,29 @@ fn balances_not_negative(st: State) -> Bool {
   return balance(st.checking) >= 0 && balance(st.savings) >= 0;
 }
 
+promise "Only transactions from the last 30 days are listed, and none from the future."
+fn listed_days_are_recent(st: State) -> Bool {
+  return days_recent(recent(st, Account.Checking), today(st))
+    && days_recent(recent(st, Account.Savings), today(st));
+}
+
+fn days_recent(l: Ledger, now: Int) -> Bool {
+  for e in l.entries {
+    if e.day < now - 29 || e.day > now {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Entries that leave the 30 days still count, in the opening balance.
+promise "The total, and the end of its graph, is the two accounts' balances added up."
+fn total_adds_up(st: State) -> Bool {
+  let both = balance(st.checking) + balance(st.savings);
+  let ps = points(combined(st));
+  return balance(combined(st)) == both && at(ps, len(ps) - 1).balance == both;
+}
+
 promise "Every transaction the bank sends counts, even ones that look the same."
 fn every_transaction_counts(st: State) -> Bool {
   return len(st.checking.entries) >= st.checking.seen
@@ -37,6 +60,21 @@ fn every_transaction_counts(st: State) -> Bool {
 promise "Money only moves when both balances are known."
 fn moves_need_balances(st: State) -> Bool {
   return st.stage != Stage.Sending || both_ready(st);
+}
+
+promise "If an account fails to load, home only says so, offers to try again, and says how the last move went."
+fn failure_is_one_screen(st: State) -> Bool {
+  // Drawings can't be compared, so count them: the full home page has many more.
+  return !any_broken(st) || st.page != Page.Home || len(view(st)) == len(load_failed(st));
+}
+
+promise "An account that failed to load never has a balance or transactions."
+fn failed_has_no_balance(st: State) -> Bool {
+  return no_numbers(st.checking) && no_numbers(st.savings);
+}
+
+fn no_numbers(l: Ledger) -> Bool {
+  return !broken(l) || (balance(l) == 0 && len(l.entries) == 0);
 }
 
 promise "Transactions are always in day order."

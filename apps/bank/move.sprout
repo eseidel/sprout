@@ -84,21 +84,12 @@ fn swap_button(x: Int, y: Int) -> List {
 // The bank can change the balances while this page is up, or stop sending them.
 fn choosing(st: State) -> List {
   let cancel = outlined(3, 3, 90, 13, "CANCEL", Msg.Finish);
-  if broken(st.checking) || broken(st.savings) {
-    return cancel ++ [
-      centered(84, what_failed(st), Color.Red),
-      button(3, 21, 90, 13, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
-    ];
-  }
   if !both_ready(st) {
     return cancel ++ [centered(84, "LOADING...", Color.Black)];
   }
   let items = route(3, st) ++ swap_button(78, 127) ++ cancel;
   if out_of_date(st) {
     items = items ++ [centered(99, "BALANCES OUT OF DATE", Color.Red)];
-  }
-  if balance(ledger(st, st.from)) < 0 {
-    return items ++ [centered(84, account_name(st.from) ++ " IS OVERDRAWN", Color.Red)];
   }
   if most_movable(st) == 0 {
     return items ++ [centered(84, account_name(st.from) ++ " IS EMPTY", Color.Red)];

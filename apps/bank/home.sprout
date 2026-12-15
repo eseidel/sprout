@@ -1,7 +1,12 @@
 // The home page: both accounts' total and its graph, then each account's balance, then
-// the chosen account's transactions.
+// the chosen account's transactions. If either account fails to load, one message and a
+// button instead.
 
 fn view(st: State) -> List {
+  // A move that was sent still gets its own page, to say how it went.
+  if any_broken(st) && (st.page == Page.Home || st.stage == Stage.Choosing) {
+    return load_failed(st);
+  }
   if st.page == Page.Move {
     return move_page(st);
   }
@@ -9,8 +14,21 @@ fn view(st: State) -> List {
     ++ overview(st)
     ++ account_card(2, st, Account.Checking, Msg.ShowChecking)
     ++ account_card(49, st, Account.Savings, Msg.ShowSavings)
-    ++ details(ledger(st, st.shown))
+    ++ details(recent(st, st.shown))
     ++ move_bar(st);
+}
+
+fn load_failed(st: State) -> List {
+  let items = [
+    centered(152, "MY BANK", Color.Black),
+    centered(92, "FAILED TO LOAD ACCOUNT", Color.Black),
+    button(18, 68, 60, 15, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
+  ];
+  // How the last move went, until it has been seen.
+  if st.stage != Stage.Choosing {
+    return items ++ move_bar(st);
+  }
+  return items;
 }
 
 // The title, or a warning when the bank has stopped sending changes.
@@ -21,16 +39,8 @@ fn heading(st: State) -> Draw {
   return centered(152, "MY BANK", Color.Black);
 }
 
-// The total and its graph. Without both accounts there is no total: say which is missing
-// rather than show part of it.
+// The total and its graph. Without both accounts there is no total.
 fn overview(st: State) -> List {
-  if broken(st.checking) || broken(st.savings) {
-    return [
-      centered(138, "NO TOTAL TO SHOW", Color.Red),
-      centered(129, what_failed(st), Color.Red),
-      button(24, 107, 48, 13, "TRY AGAIN", Color.Blue, Color.White, Msg.Retry),
-    ];
-  }
   if !both_ready(st) {
     return [centered(120, "LOADING...", Color.Black)];
   }
@@ -39,20 +49,10 @@ fn overview(st: State) -> List {
     text(3, 143, "TOTAL", Color.Black),
     right_text(93, 143, dollars(balance(l)), Color.Black),
   ];
-  if len(l.entries) == 0 {
+  if len(l.entries) == 0 && l.opening == 0 {
     return items ++ [centered(120, "NOTHING TO GRAPH YET", Color.Black)];
   }
   return items ++ graph(l);
-}
-
-fn what_failed(st: State) -> String {
-  if broken(st.checking) && broken(st.savings) {
-    return "NEITHER ACCOUNT LOADED";
-  }
-  if broken(st.checking) {
-    return "CHECKING DID NOT LOAD";
-  }
-  return "SAVINGS DID NOT LOAD";
 }
 
 // A balance, and a tab: tapping it lists that account's transactions below.
@@ -82,22 +82,16 @@ fn balance_text(l: Ledger) -> String {
   return "UNKNOWN";
 }
 
-// The chosen account's transactions, or why there are none.
+// The chosen account's transactions.
 fn details(l: Ledger) -> List {
   if l.status == Status.Loading {
     return [centered(45, "LOADING...", Color.Black)];
   }
-  if l.status == Status.Failed {
-    return [centered(45, "THE BANK DID NOT ANSWER", Color.Red)];
-  }
-  if l.status == Status.Bad {
-    return [
-      centered(49, "THE BANK SENT BAD DATA", Color.Red),
-      centered(40, "SO NO BALANCE TO SHOW", Color.Red),
-    ];
-  }
   if len(l.entries) == 0 {
-    return [centered(45, "NO TRANSACTIONS YET", Color.Black)];
+    return [
+      centered(49, "NO TRANSACTIONS", Color.Black),
+      centered(40, "IN THE LAST 30 DAYS", Color.Black),
+    ];
   }
   return transactions(l);
 }
@@ -107,13 +101,14 @@ fn details(l: Ledger) -> List {
 // The balance at the end of `day`.
 struct Point { day: Int, balance: Int }
 
-// One point per day that has a transaction.
+// One point per day that has a transaction, after one for the opening balance if the
+// window starts with a quiet day.
 fn points(l: Ledger) -> List {
   let out = [];
-  let day = 0;
-  let total = 0;
+  let day = window_start(l.today);
+  let total = l.opening;
   for e in l.entries {
-    if day > 0 && e.day > day {
+    if e.day > day {
       out = out ++ [Point { day: day, balance: total }];
     }
     day = e.day;
@@ -122,9 +117,9 @@ fn points(l: Ledger) -> List {
   return out ++ [Point { day: day, balance: total }];
 }
 
-// The left edge of a day's 3-pixel column.
-fn day_x(day: Int) -> Int {
-  return 3 + (day - 1) * 3;
+// The left edge of a day's 3-pixel column, in the 30 days that start on `start`.
+fn day_x(day: Int, start: Int) -> Int {
+  return 3 + (day - start) * 3;
 }
 
 fn graph_height() -> Int {
@@ -148,25 +143,26 @@ fn graph(l: Ledger) -> List {
     text(3, 135, "HIGHEST", Color.Black),
     right_text(93, 135, dollars(high), Color.Black),
   ];
+  let start = window_start(l.today);
   let prev = at(ps, 0);
   for q in ps {
     if q.day > prev.day {
-      items = items ++ [bar(prev, q.day, zero, range)];
+      items = items ++ [bar(prev, q.day, start, zero, range)];
     }
     prev = q;
   }
   return items ++ [
-    bar(prev, prev.day + 1, zero, range),
+    bar(prev, l.today + 1, start, zero, range),
     rect(3, zero, 90, 1, Color.Black),
-    text(3, 99, "DAY 1", Color.Black),
-    right_text(93, 99, "DAY 30", Color.Black),
+    text(3, 99, "29 DAYS AGO", Color.Black),
+    right_text(93, 99, "TODAY", Color.Black),
   ];
 }
 
 // The balance `p`, from its day up to (not including) day `until`.
-fn bar(p: Point, until: Int, zero: Int, range: Int) -> Draw {
-  let x = day_x(p.day);
-  let w = day_x(until) - x;
+fn bar(p: Point, until: Int, start: Int, zero: Int, range: Int) -> Draw {
+  let x = day_x(p.day, start);
+  let w = day_x(until, start) - x;
   let h = abs(p.balance) * graph_height() / range;
   if p.balance < 0 {
     return rect(x, zero - h, w, h, Color.Red);
@@ -193,17 +189,25 @@ fn transactions(l: Ledger) -> List {
   let y = 54;
   for e in newest_first(l.entries) {
     if y >= 26 {
-      items = items ++ entry_row(y, e);
+      items = items ++ entry_row(y, e, l.today);
     }
     y = y - 7;
   }
   return items;
 }
 
-fn entry_row(y: Int, e: Entry) -> List {
-  let items = [text(3, y, "DAY " ++ str(e.day), Color.Black)];
+// Short, to leave room for "MOVE" and an eleven-character amount on the same line.
+fn days_ago(day: Int, now: Int) -> String {
+  if day == now {
+    return "TODAY";
+  }
+  return str(now - day) ++ "D AGO";
+}
+
+fn entry_row(y: Int, e: Entry, now: Int) -> List {
+  let items = [text(3, y, days_ago(e.day, now), Color.Black)];
   if e.moved {
-    items = items ++ [text(28, y, "MOVED", Color.Blue)];
+    items = items ++ [text(33, y, "MOVE", Color.Blue)];
   }
   if e.amount < 0 {
     return items ++ [right_text(93, y, dollars(e.amount), Color.Red)];

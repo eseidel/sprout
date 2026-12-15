@@ -4,25 +4,36 @@
 enum Account { Checking, Savings }
 enum Kind { History, Transfer, Watch }
 
-// History: the history of `account`.
+// History: the last 30 days of `account`.
 // Transfer: move `amount` dollars from `account` to `to`.
-// Watch: the history of `account` once it holds more than `since` entries. The server
+// Watch: the last 30 days of `account` once its version is past `since`. The server
 //   holds the request until then, so an app watches by asking again after each reply.
 // Fields a request doesn't use can be anything.
 struct BankRequest { kind: Kind, account: Account, to: Account, amount: Int, since: Int }
 
-// A day of the month (1 to 30) and a change in dollars: deposits are positive.
+// `day` counts days since the account opened; deposits are positive.
 struct Txn { day: Int, amount: Int }
 
-struct BankReply { ok: Bool, txns: List }
+// For a history: `today` is the current day, `opening` the balance before the window,
+// `txns` the transactions from day `today - 29` to `today`, and `version` goes up
+// whenever the account changes.
+struct BankReply { ok: Bool, version: Int, today: Int, opening: Int, txns: List }
 
 fn txn(day: Int, amount: Int) -> Txn {
   return Txn { day: day, amount: amount };
 }
 
+fn failed_reply() -> BankReply {
+  return BankReply { ok: false, version: 0, today: 0, opening: 0, txns: [] };
+}
+
+fn history_reply(version: Int, today: Int, opening: Int, txns: List) -> BankReply {
+  return BankReply { ok: true, version: version, today: today, opening: opening, txns: txns };
+}
+
 // The rule: a failed reply, or the reply to a transfer, carries no history. A history
-// can hold anything: repeats, any order, impossible days, huge amounts. A transfer can
-// fail for any reason, including not enough money.
+// can hold anything: repeats, any order, days outside the window, huge amounts. A
+// transfer can fail for any reason, including not enough money.
 fn bank_allows(req: BankRequest, reply: BankReply) -> Bool {
   if !reply.ok || req.kind == Kind.Transfer {
     return len(reply.txns) == 0;
@@ -31,21 +42,21 @@ fn bank_allows(req: BankRequest, reply: BankReply) -> Bool {
 }
 
 // Example replies to `req` that apps are checked against: histories that fail, are
-// empty, repeat an entry, arrive out of order, skip days, overdraw, or hold one
-// enormous amount.
+// empty, repeat an entry, arrive out of order, fall outside the window, overdraw, or
+// hold enormous amounts.
 fn bank_replies(req: BankRequest) -> List {
-  let failed = BankReply { ok: false, txns: [] };
   if req.kind == Kind.Transfer {
-    return [BankReply { ok: true, txns: [] }, failed];
+    return [history_reply(0, 0, 0, []), failed_reply()];
   }
+  let v = req.since + 1;
   return [
-    BankReply { ok: true, txns: [txn(1, 1000), txn(3, -40), txn(8, -25), txn(15, 600)] },
-    failed,
-    BankReply { ok: true, txns: [] },
-    BankReply { ok: true, txns: [txn(1, 1000), txn(3, -40), txn(3, -40)] },
-    BankReply { ok: true, txns: [txn(8, -25), txn(1, 1000), txn(3, -40)] },
-    BankReply { ok: true, txns: [txn(1, 1000), txn(29, -999)] },
-    BankReply { ok: true, txns: [txn(1, 100), txn(4, -60), txn(6, -75)] },
-    BankReply { ok: true, txns: [txn(1, 2000000000), txn(2, 2000000000)] },
+    history_reply(v, 40, 500, [txn(12, 1000), txn(15, -40), txn(20, -25), txn(31, 600)]),
+    failed_reply(),
+    history_reply(v, 40, 0, []),
+    history_reply(v, 40, 500, [txn(12, 1000), txn(15, -40), txn(15, -40)]),
+    history_reply(v, 40, 500, [txn(20, -25), txn(12, 1000), txn(15, -40)]),
+    history_reply(v, 40, 500, [txn(2, 1000), txn(55, -999)]),
+    history_reply(v, 40, 100, [txn(30, -60), txn(33, -75)]),
+    history_reply(v, 40, 2000000000, [txn(20, 2000000000)]),
   ];
 }

@@ -1,16 +1,18 @@
-// A stand-in bank server for trying apps. It keeps both accounts' histories, and as time
-// passes, purchases and paychecks land in checking. Not proved: its replies are checked
-// against the contract instead.
+// A stand-in bank server for trying apps. It keeps both accounts' full histories. Each
+// day brings purchases, refunds and transfers in, and a paycheck every two weeks; it
+// declines a purchase checking can't cover. Not proved: its replies are checked against
+// the contract instead.
 
-struct BankServer { day: Int, checking: List, savings: List }
+struct BankServer { day: Int, version: Int, checking: List, savings: List }
 struct BankStep { server: BankServer, answered: Bool, reply: BankReply }
 
 fn bank_start() -> BankServer {
   return BankServer {
-    day: 12,
-    checking: [txn(1, 1000), txn(2, -12), txn(3, -40), txn(5, -8), txn(8, -25),
-      txn(10, -60), txn(12, -15)],
-    savings: [txn(1, 5000)],
+    day: 45,
+    version: 1,
+    checking: [txn(1, 800), txn(14, 900), txn(18, -40), txn(21, -12), txn(28, 900),
+      txn(30, -60), txn(33, 25), txn(35, -230), txn(39, -15), txn(42, 900), txn(44, -45)],
+    savings: [txn(1, 5000), txn(31, 12)],
   };
 }
 
@@ -29,17 +31,31 @@ fn total(txns: List) -> Int {
   return sum;
 }
 
+// The last 30 days of `txns`, with the balance before them.
+fn window(srv: BankServer, txns: List) -> BankReply {
+  let opening = 0;
+  let recent = [];
+  for t in txns {
+    if t.day > srv.day - 30 {
+      recent = recent ++ [t];
+    } else {
+      opening = opening + t.amount;
+    }
+  }
+  return history_reply(srv.version, srv.day, opening, recent);
+}
+
 fn answer(srv: BankServer, reply: BankReply) -> BankStep {
   return BankStep { server: srv, answered: true, reply: reply };
 }
 
 fn bank_handle(srv: BankServer, req: BankRequest) -> BankStep {
-  let failed = BankReply { ok: false, txns: [] };
   if req.kind == Kind.Transfer {
     if req.amount <= 0 || req.account == req.to || req.amount > total(history(srv, req.account)) {
-      return answer(srv, failed);
+      return answer(srv, failed_reply());
     }
     let next = srv;
+    next.version = srv.version + 1;
     let out = [txn(srv.day, 0 - req.amount)];
     let into = [txn(srv.day, req.amount)];
     if req.account == Account.Checking {
@@ -49,33 +65,28 @@ fn bank_handle(srv: BankServer, req: BankRequest) -> BankStep {
       next.savings = srv.savings ++ out;
       next.checking = srv.checking ++ into;
     }
-    return answer(next, BankReply { ok: true, txns: [] });
+    return answer(next, history_reply(next.version, next.day, 0, []));
   }
-  let txns = history(srv, req.account);
-  if req.kind == Kind.Watch && len(txns) <= req.since {
-    return BankStep { server: srv, answered: false, reply: failed };
+  if req.kind == Kind.Watch && srv.version <= req.since {
+    return BankStep { server: srv, answered: false, reply: failed_reply() };
   }
-  return answer(srv, BankReply { ok: true, txns: txns });
+  return answer(srv, window(srv, history(srv, req.account)));
 }
 
-// A day passes: a paycheck every seventh day, otherwise a purchase, which the bank
-// declines if checking can't cover it. After day 30 a new month starts: each history
-// restarts at day 1 with its balance carried forward.
+// A day passes. Which activity lands is fixed by the day, so a session replays exactly.
 fn bank_tick(srv: BankServer) -> BankServer {
   let next = srv;
-  if srv.day >= 30 {
-    next.day = 1;
-    next.checking = [txn(1, total(srv.checking))];
-    next.savings = [txn(1, total(srv.savings))];
-    return next;
-  }
   next.day = srv.day + 1;
-  let amount = 0 - (next.day * 37 % 60 + 3);
-  if next.day % 7 == 0 {
-    amount = 400;
+  let r = next.day * 37 % 100;
+  let amount = 0 - (r % 60 + 3);
+  if next.day % 14 == 0 {
+    amount = 900;
+  } else if r < 30 {
+    amount = r + 10;
   }
   if total(srv.checking) + amount >= 0 {
     next.checking = srv.checking ++ [txn(next.day, amount)];
+    next.version = srv.version + 1;
   }
   return next;
 }
