@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Run Lean on a file that isn't part of the build: an #eval, or a proof being tried out.
+# It can import Sprout, apps.bank.Model, apps.bank.Promises and apps.bank.Fuzz, and is
+# killed at 4 GB like everything else.
+#
+#     tools/try scratch/NAME.lean
+cd "${0:A:h}/.."
+f=${1#./}
+[[ $f == scratch/*.lean && -f $f ]] || { echo "usage: tools/try scratch/NAME.lean" >&2; exit 2; }
+mkdir -p out
+log=$(mktemp)
+if bazel build "//:${f%.lean}" 2>$log; then cat "bazel-bin/${f%.lean}.txt"
+else grep -v "^Analyz\|^Load\|^\[\|^INFO\|^Computing" $log >&2; exit 1; fi

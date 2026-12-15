@@ -1,15 +1,42 @@
-# The build, with one rule that matters: an app's code is the output of an action whose
-# only inputs are its spec, the language and its servers' contracts. The agent that
-# writes the code can't see the request, the intent log, the repo or the previous code.
+load("//:tools/lean/lean.bzl", "lean_binary", "lean_closure", "lean_modules", "lean_output")
 
-LEAN_SRCS = glob(["Sprout/**/*.lean"]) + [
-    "Sprout.lean",
-    "Harness/Serve.lean",
-    "apps/Promises.lean",
-    "lakefile.toml",
-    "lean-toolchain",
-    "lake-manifest.json",
-]
+# Everything that runs Lean is a target here, so that all of it runs under a memory cap
+# (tools/lean/capped). There is no other way to run Lean in this repo; see CLAUDE.md.
+
+# Each module and what it imports (Lean's own libraries aside).
+MODULES = {
+    "Sprout/App": ["Sprout/Eval", "Sprout/Draw"],
+    "Sprout/Check": ["Sprout/Trace"],
+    "Sprout/Clean": ["Sprout/Value", "Sprout/Draw", "Sprout/Eval"],
+    "Sprout/Diff": ["Sprout/Check", "Sprout/Model"],
+    "Sprout/Draw": ["Sprout/Value", "Sprout/Syntax"],
+    "Sprout/Emit": ["Sprout/Syntax", "Sprout/Eval"],
+    "Sprout/Eval": ["Sprout/Value"],
+    "Sprout/Lemmas": ["Sprout/Clean", "Sprout/Trace"],
+    "Sprout/Model": ["Sprout/Clean", "Sprout/Trace"],
+    "Sprout/Parse": ["Sprout/Syntax"],
+    "Sprout/Syntax": [],
+    "Sprout/Trace": ["Sprout/App"],
+    "Sprout/Value": ["Sprout/Syntax"],
+    "Sprout": ["Sprout/Eval", "Sprout/Draw", "Sprout/App", "Sprout/Parse", "Sprout/Clean", "Sprout/Model", "Sprout/Emit", "Sprout/Check", "Sprout/Diff", "Sprout/Trace", "Sprout/Lemmas"],
+    "apps/Models": ["apps/bank/Model", "Sprout/Diff"],
+    "apps/Promises": ["apps/bank/Promises"],
+    "apps/bank/Fuzz": ["apps/bank/Model", "apps/bank/Promises", "Sprout/Check", "Sprout/Diff"],
+    "apps/bank/Implicit": ["apps/bank/Observe"],
+    "apps/bank/Model": ["Sprout/Model"],
+    "apps/bank/Observe": ["Sprout/Trace"],
+    "apps/bank/Promises": ["apps/bank/Implicit"],
+    "apps/bank/Proofs": ["apps/bank/Model", "apps/bank/Promises", "Sprout/Model", "Sprout/Lemmas"],
+    "Harness/Load": ["Sprout"],
+    "Harness/Serve": ["Sprout", "apps/Promises", "Harness/Load"],
+    "Harness/Translation": ["Harness/Load", "apps/Models", "apps/Promises", "apps/bank/Fuzz"],
+}
+
+lean_modules(MODULES)
+
+BANK_CODE = glob(["apps/bank/*.sprout"])
+
+BANK_SERVERS = glob(["servers/bank/*.sprout"])
 
 BANK_SPEC = [
     "apps/bank/Promises.lean",
@@ -18,38 +45,116 @@ BANK_SPEC = [
     "apps/bank/constraints.md",
 ]
 
-# The checker, built with Bank's promises compiled in.
-genrule(
-    name = "bank_checker",
-    srcs = LEAN_SRCS + BANK_SPEC,
-    outs = ["bank_checker"],
-    cmd = """
-        set -e
-        work=$$(mktemp -d)
-        for f in $(SRCS); do mkdir -p $$work/$$(dirname $$f); cp $$f $$work/$$f; done
-        (cd $$work && lake build serve >&2)
-        cp $$work/.lake/build/bin/serve $@
-    """,
-    tags = ["no-sandbox"],
+# Runs an app for the Mac harness, checks its promises and draws its screens. It contains
+# the promises but not the app's code.
+lean_binary(
+    name = "serve",
+    gb = 4,
+    deps = [":Harness/Serve"],
 )
+
+# ---- Proofs ----
+
+# Bank translated to Lean: what the proofs are about.
+genrule(
+    name = "bank_model",
+    srcs = BANK_CODE + BANK_SERVERS,
+    outs = ["apps/bank/Model.lean"],
+    cmd = "$(execpath :serve) --emit apps/bank Bank > $@",
+    tools = [":serve"],
+)
+
+lean_binary(
+    name = "translation",
+    gb = 4,
+    deps = [":Harness/Translation"],
+)
+
+# The translation and the interpreter agree on random runs. Fails if any run differs.
+genrule(
+    name = "bank_diff",
+    srcs = BANK_CODE + BANK_SERVERS,
+    outs = ["bank_diff.txt"],
+    cmd = "$(execpath :translation) --diff apps/bank 300 60 > $@ || { cat $@ >&2; exit 1; }",
+    tools = [":translation"],
+)
+
+genrule(
+    name = "bank_axioms_probe",
+    srcs = BANK_SPEC,
+    outs = ["bank_axioms_probe.lean"],
+    cmd = "$(execpath tools/lean/proved.py) probe Bank apps/bank > $@",
+    tools = ["tools/lean/proved.py"],
+)
+
+lean_output(
+    name = "bank_axioms",
+    src = "bank_axioms_probe.lean",
+    # A promise with no theorem yet is an error here, and expected.
+    allow_errors = True,
+    deps = [":apps/bank/Proofs"],
+)
+
+# Which of Bank's promises are proved. Fails if one in proved.txt no longer is.
+genrule(
+    name = "bank_proofs",
+    srcs = BANK_SPEC + ["apps/bank/proved.txt", ":bank_axioms", ":bank_diff"],
+    outs = ["bank_proofs.txt"],
+    cmd = "$(execpath tools/lean/proved.py) report Bank apps/bank $(location :bank_axioms) > $@ || { cat $@ >&2; exit 1; }",
+    tools = ["tools/lean/proved.py"],
+)
+
+lean_closure(
+    name = "bank_proof_oleans",
+    deps = [":apps/bank/Proofs"],
+)
+
+# Promises Bank breaks, each with a run Lean's kernel replays (tools/refute). Slow.
+genrule(
+    name = "bank_refuted",
+    srcs = BANK_SPEC + [":bank_proof_oleans"],
+    outs = ["bank_refuted.txt", "bank_Refuted.lean"],
+    cmd = """
+        $(execpath :translation) --fuzz bank 3000 40 > $(@D)/bank_fuzz.txt
+        LEAN_PATH=$(BINDIR) $(execpath tools/lean/refute.py) bank $(@D)/bank_fuzz.txt \\
+            $(execpath tools/lean/capped) $(execpath @lean//:bin/lean) $(OUTS)
+    """,
+    tags = ["manual"],
+    tools = [":translation", "tools/lean/capped", "tools/lean/refute.py", "@lean//:bin/lean"],
+)
+
+# Lean files being tried out (tools/try): scratch/X.lean is //:scratch/X.
+[
+    lean_output(
+        name = f.removesuffix(".lean"),
+        src = f,
+        tags = ["manual"],
+        deps = [":Sprout", ":apps/bank/Model", ":apps/bank/Promises", ":apps/bank/Fuzz"],
+    )
+    for f in glob(["scratch/*.lean"], allow_empty = True)
+]
+
+# ---- The airgap ----
+#
+# An app's code is the output of an action whose only inputs are its spec, its current
+# code, the language and its servers' contracts. The agent that writes the code can't see
+# the request, the intent log or the repo. These start an agent: never part of //... .
 
 IMPLEMENT_INPUTS = BANK_SPEC + [
     "docs/LANGUAGE.md",
     "Sprout/Trace.lean",
     "servers/bank/contract.sprout",
     "tools/screens",
-    ":bank_checker",
 ]
 
-# Bank's code, changed to meet its spec. Inputs: the spec and the current code; never the
-# request, the intent log or history. The same spec and code give the cached result.
+# Bank's code, changed to meet its spec. The same spec and code give the cached result.
 genrule(
     name = "bank_app",
-    srcs = IMPLEMENT_INPUTS + glob(["apps/bank/*.sprout"]),
+    srcs = IMPLEMENT_INPUTS + BANK_CODE,
     outs = ["bank_app.tar", "bank_readback.txt", "bank_agent.json"],
-    cmd = "$(location tools/implement) change bank $(location :bank_checker) $(OUTS) -- $(SRCS)",
-    tools = ["tools/implement"],
-    tags = ["no-sandbox", "requires-network"],
+    cmd = "$(location tools/implement) change bank $(execpath :serve) $(OUTS) -- $(SRCS)",
+    tags = ["manual", "no-sandbox", "requires-network"],
+    tools = ["tools/implement", ":serve"],
 )
 
 # Bank written blind, from its spec alone: no code. Not part of a change. Run it now and
@@ -58,7 +163,7 @@ genrule(
     name = "bank_fresh",
     srcs = IMPLEMENT_INPUTS,
     outs = ["bank_fresh.tar", "bank_fresh_readback.txt", "bank_fresh_agent.json"],
-    cmd = "$(location tools/implement) fresh bank $(location :bank_checker) $(OUTS) -- $(SRCS)",
-    tools = ["tools/implement"],
-    tags = ["no-sandbox", "requires-network"],
+    cmd = "$(location tools/implement) fresh bank $(execpath :serve) $(OUTS) -- $(SRCS)",
+    tags = ["manual", "no-sandbox", "requires-network"],
+    tools = ["tools/implement", ":serve"],
 )

@@ -89,7 +89,7 @@ func sproutIcon() -> NSImage {
 }
 
 /// The repo: the first directory up from here (or from the binary) with a
-/// lakefile.
+/// MODULE.bazel.
 func findRepo() -> URL {
   let fm = FileManager.default
   let starts = [
@@ -99,7 +99,7 @@ func findRepo() -> URL {
   for start in starts {
     var dir = start.standardizedFileURL
     while dir.path != "/" {
-      if fm.fileExists(atPath: dir.appendingPathComponent("lakefile.toml").path) { return dir }
+      if fm.fileExists(atPath: dir.appendingPathComponent("MODULE.bazel").path) { return dir }
       dir.deleteLastPathComponent()
     }
   }

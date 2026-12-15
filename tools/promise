@@ -8,8 +8,8 @@ cd "${0:A:h}/.."
 app=$1; text=$2
 [[ -n $app && -n $text ]] || { echo "usage: tools/promise APP \"ENGLISH\"" >&2; exit 2; }
 file=apps/$app/Promises.lean
-lake build serve >/dev/null
-claude -p --model sonnet --allowedTools "Read" "Edit" "Write" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" -- "
+bazel build //:serve 2>/dev/null
+claude -p --model sonnet --allowedTools "Read" "Edit" "Write" "Bash(bazel build //:serve)" "Bash(bazel-bin/serve --check *)" -- "
 You are adding one promise to the sprout app in apps/$app. The promise, in the user's words:
 
     $text
@@ -23,8 +23,8 @@ A promise is a predicate over the app's trace: what was tapped, sent, replied an
 Never use the app's state or its functions. Say only what the user said: don't strengthen
 or weaken it.
 
-Then run: lake build serve
-and: .lake/build/bin/serve --check apps/$app
+Then run: bazel build //:serve
+and: bazel-bin/serve --check apps/$app
 If either reports an error in your promise, fix it and run again. Finish with one line
 saying, in plain words, what your predicate checks." < /dev/null
-.lake/build/bin/serve --check apps/$app
+bazel-bin/serve --check apps/$app

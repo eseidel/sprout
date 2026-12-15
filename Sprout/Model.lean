@@ -152,6 +152,128 @@ theorem keeps_of_screens (p : Promise) (P : List Value → Bool)
   rw [hp, hs]
   exact hv _ _ hi
 
+/-! ## Counterexamples
+
+A run given as its events, played from launch. A promise that fails at the end of a
+played run is refuted: `not_keeps`. -/
+
+/-- One event after launch: a tap, or the server answering pending request `k` with `r`. -/
+inductive Event (R : Type) where
+  | tap (pos : Pos)
+  | answer (k : Nat) (r : R)
+
+/-- Does the server's contract allow `r` in answer to pending request `k`? -/
+def allowed (w : World S Q) (k : Nat) (r : R) : Bool :=
+  match w.pending[k]? with
+  | some (_, q) => match a.allows q r with
+    | .ok true => true
+    | _ => false
+  | none => false
+
+theorem allowed_iff {w : World S Q} {k : Nat} {r : R} (h : a.allowed w k r = true) : a.Allowed w k r := by
+  unfold allowed at h
+  split at h
+  · rename_i id q hp
+    split at h
+    · exact ⟨id, q, hp, by assumption⟩
+    · contradiction
+  · contradiction
+
+/-- Play events on from trace `tr` in world `w`. -/
+def playFrom : Trace → World S Q → List (Event R) → Except String (Trace × World S Q)
+  | tr, w, [] => .ok (tr, w)
+  | tr, w, .tap pos :: rest => do
+    let (w', s) ← a.tap w pos
+    playFrom (tr ++ [s]) w' rest
+  | tr, w, .answer k r :: rest => do
+    if a.allowed w k r then
+      let (w', s) ← a.answer w k r
+      playFrom (tr ++ [s]) w' rest
+    else throw "not allowed"
+
+/-- Launch, then play `evs`. -/
+def play (evs : List (Event R)) : Except String (Trace × World S Q) := do
+  let (w, s) ← a.start
+  a.playFrom [s] w evs
+
+theorem playFrom_run : ∀ (evs : List (Event R)) (tr : Trace) (w : World S Q) tr' w',
+    a.Run tr w → a.playFrom tr w evs = .ok (tr', w') → a.Run tr' w'
+  | [], tr, w, tr', w', h, hp => by
+    simp only [playFrom, Except.ok.injEq, Prod.mk.injEq] at hp
+    obtain ⟨rfl, rfl⟩ := hp; exact h
+  | .tap pos :: rest, tr, w, tr', w', h, hp => by
+    simp only [playFrom, bind, Except.bind] at hp
+    split at hp
+    · contradiction
+    · rename_i x hx
+      exact playFrom_run rest _ _ _ _ (.tap pos h hx) hp
+  | .answer k r :: rest, tr, w, tr', w', h, hp => by
+    simp only [playFrom, bind, Except.bind] at hp
+    split at hp
+    · rename_i hal
+      split at hp
+      · contradiction
+      · rename_i x hx
+        exact playFrom_run rest _ _ _ _ (.answer k r h (a.allowed_iff hal) hx) hp
+    · contradiction
+
+theorem play_run {evs : List (Event R)} {tr : Trace} {w : World S Q}
+    (h : a.play evs = .ok (tr, w)) : a.Run tr w := by
+  simp only [play, bind, Except.bind] at h
+  split at h
+  · contradiction
+  · rename_i x hx
+    exact a.playFrom_run evs _ _ _ _ (.start hx) h
+
+/-- Promise `p` fails at the end of run `evs`. -/
+def breaks (p : Promise) (evs : List (Event R)) : Bool :=
+  match a.play evs with
+  | .ok (tr, _) => !p.holds tr
+  | .error _ => false
+
+theorem not_keeps {p : Promise} {evs : List (Event R)} (h : a.breaks p evs = true) : ¬ a.Keeps p := by
+  intro hk
+  unfold breaks at h
+  split at h
+  · rename_i tr w hp
+    have := hk tr w (a.play_run hp)
+    simp [this] at h
+  · contradiction
+
+/-- Did it fail? -/
+def failed {α : Type} : Except String α → Bool
+  | .ok _ => false
+  | .error _ => true
+
+/-- After run `evs`, event `e` (a tap, or a reply the contract allows) crashes the app. -/
+def crashes (evs : List (Event R)) (e : Event R) : Bool :=
+  match a.play evs with
+  | .ok (_, w) => (match e with
+    | .tap pos => failed (a.tap w pos)
+    | .answer k r => a.allowed w k r && failed (a.answer w k r))
+  | .error _ => false
+
+theorem not_neverCrashes {evs : List (Event R)} {e : Event R} (h : a.crashes evs e = true) :
+    ¬ a.NeverCrashes := by
+  intro ⟨_, hall⟩
+  unfold crashes at h
+  split at h
+  · rename_i tr w hp
+    have hw := hall tr w (a.play_run hp)
+    cases e with
+    | tap pos =>
+      obtain ⟨x, hx⟩ := hw.1 pos
+      simp only at h
+      rw [hx] at h
+      simp [failed] at h
+    | answer k r =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hal, he⟩ := h
+      obtain ⟨x, hx⟩ := hw.2 k r (a.allowed_iff hal)
+      rw [hx] at he
+      simp [failed] at he
+  · contradiction
+
 end Model
 
 end Sprout

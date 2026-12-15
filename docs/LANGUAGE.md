@@ -129,4 +129,4 @@ has the trace and the helpers for reading it. For example:
 
 The app keeps a promise when it holds of every trace the app can produce. Every prefix of
 a trace is one too, so a promise usually constrains the latest step (`tr.now`) given
-everything before it (`tr.before`). After changing promises, run `lake build serve`.
+everything before it (`tr.before`). After changing promises, run `bazel build //:serve`.

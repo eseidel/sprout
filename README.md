@@ -8,7 +8,7 @@ button changes the app's state. Values are never shared, so a function can only 
 what it was handed.
 
 ```sh
-lake build serve
+bazel build //:serve
 swift run --package-path Harness/Mac Harness --app bank
 ```
 
@@ -55,5 +55,21 @@ broken one break, and press **Prove** to run the proofs.
 
 ## Proofs
 
-`serve --emit APP_DIR NS` translates an app into plain Lean functions (`Sprout/Emit.lean`),
-for proofs to be about. Bank has no proofs yet.
+An app is translated into plain Lean functions (`Sprout/Emit.lean`). `Sprout/Model.lean` says
+what the platform does with them: any tap, anywhere, and any reply the server's contract
+allows, in any order. A proof covers every such run, unlike `--check`, which explores some.
+
+- `apps/<app>/Proofs.lean` holds the theorems, and `proved.txt` lists the promises proved so
+  far, which may only grow. Most of Bank's promises are not proved yet.
+- `tools/refute APP` goes the other way: it finds runs that break promises, and has Lean
+  confirm each one it can.
+
+The proofs trust that the translation matches the interpreter (tested on random runs, not
+proved) and that `Sprout/Model.lean` matches the platform. They say nothing about a compiled
+binary.
+
+## Running Lean
+
+Only through Bazel, which downloads Lean and runs it under a memory cap
+(`tools/lean/capped`): proof checks can otherwise use up the machine's memory. `lean` and
+`lake` fail here on purpose. See [CLAUDE.md](CLAUDE.md).

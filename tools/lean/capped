@@ -1,0 +1,152 @@
+#!/usr/bin/python3
+"""Run a command under a memory cap. Everything that runs Lean, or a program Lean built,
+goes through here (tools/lean/lean.bzl, tools/lean/launcher.sh).
+
+    capped [--gb N] [--seconds S] [--stdout FILE] [--allow CODE] -- COMMAND...
+
+A Lean kernel check can take 30+ GB, and macOS has no memory limit a process can be given:
+enough of them at once exhaust swap and panic the machine. So:
+
+* a command, with everything it starts, is killed when it uses more than N GB (default 4);
+* before it starts, it reserves its N GB out of a budget of BUDGET_GB shared by every
+  capped command on the machine, and waits while the budget is spent. So all of them
+  together stay under BUDGET_GB, however many builds or agents there are.
+
+The reservation is N locked files in LOCKS. The kernel drops the locks when this process
+ends, however it ends. Anything that goes wrong here stops the command, never the cap.
+"""
+import ctypes, fcntl, os, signal, subprocess, sys, time
+
+BUDGET_GB = 16
+LOCKS = '/private/tmp/lean-memory-budget'
+POLL_S = 0.05
+
+libproc = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
+
+
+def footprint(pid):
+    """Bytes of memory a process uses, compressed and swapped included (RSS leaves those out)."""
+    info = (ctypes.c_uint64 * 64)()
+    if libproc.proc_pid_rusage(pid, 0, ctypes.byref(info)) != 0:
+        return None
+    return info[9]  # rusage_info_v0.ri_phys_footprint
+
+
+def tree(pid):
+    """`pid` and everything it started."""
+    found, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        found.append(p)
+        kids = (ctypes.c_int * 1024)()
+        n = libproc.proc_listchildpids(p, kids, ctypes.sizeof(kids))
+        todo += [k for k in kids[:max(n, 0)] if k]
+    return found
+
+
+def reserve(gb):
+    """Hold `gb` of the budget until this process ends. Returns the open files."""
+    os.makedirs(LOCKS, exist_ok=True)
+
+    def lock_file(name):
+        return os.open(f'{LOCKS}/{name}', os.O_CREAT | os.O_RDWR, 0o666)
+
+    # One at a time gathers its share, so two can't each hold half and wait forever.
+    gate = lock_file('gate')
+    fcntl.flock(gate, fcntl.LOCK_EX)
+    held = []
+    free = [lock_file(i) for i in range(BUDGET_GB)]
+    while len(held) < gb:
+        for fd in list(free):
+            if len(held) == gb:
+                break
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            free.remove(fd)
+            held.append(fd)
+        if len(held) < gb:
+            time.sleep(0.2)
+    for fd in free:
+        os.close(fd)
+    os.close(gate)
+    return held
+
+
+def main(args):
+    gb, seconds, stdout, allow = 4, None, None, 0
+    while args and args[0] != '--':
+        if args[0] == '--gb':
+            gb = int(args[1])
+        elif args[0] == '--seconds':
+            seconds = float(args[1])
+        elif args[0] == '--stdout':
+            stdout = args[1]
+        elif args[0] == '--allow':  # an exit code that counts as success
+            allow = int(args[1])
+        else:
+            sys.exit(__doc__)
+        args = args[2:]
+    command = args[1:]
+    if not command:
+        sys.exit(__doc__)
+    if not 1 <= gb <= BUDGET_GB:
+        sys.exit(f'capped: {gb} GB is not within the {BUDGET_GB} GB budget')
+    command[0] = os.path.realpath(command[0])
+    held = reserve(gb)
+
+    child = None
+
+    def kill_all():
+        if child and child.poll() is None:
+            for pid in reversed(tree(child.pid)):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            child.wait()
+
+    def stopped(sig, _):
+        kill_all()
+        os._exit(128 + sig)
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, stopped)
+
+    start = time.monotonic()
+    child = subprocess.Popen(command, stdout=open(stdout, 'w') if stdout else None)
+    peak = 0
+    try:
+        while True:
+            try:
+                code = child.wait(POLL_S)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            own = footprint(child.pid)
+            if own is None and child.poll() is None:
+                kill_all()
+                sys.exit("capped: can't read the command's memory use; killed it")
+            used = sum(footprint(p) or 0 for p in tree(child.pid))
+            peak = max(peak, used)
+            why = (f'used more than {gb} GB' if used > gb * 2**30 else
+                   f'ran longer than {seconds:g} s' if seconds and time.monotonic() - start > seconds else None)
+            if why:
+                kill_all()
+                print(f'capped: {os.path.basename(command[0])} {why}; killed it', file=sys.stderr)
+                return 137
+    finally:
+        kill_all()
+    if os.environ.get('CAPPED_VERBOSE'):
+        print(f'capped: peak {peak / 2**30:.1f} of {gb} GB', file=sys.stderr)
+    del held
+    if code == allow:
+        code = 0
+    if code and stdout:
+        print(open(stdout).read(), file=sys.stderr)
+    return code if code >= 0 else 128 - code
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

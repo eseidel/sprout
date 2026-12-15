@@ -32,7 +32,7 @@ dir=apps/$app
 pfile=$dir/Promises.lean; ifile=$dir/Implicit.lean; cfile=$dir/constraints.md; ilog=$dir/intent.jsonl
 mkdir -p $dir out; touch $cfile $ilog
 t0=$(date +%s)
-lake build serve >/dev/null
+bazel build //:serve 2>/dev/null
 echo "change $app: \"${text:0:60}\"" >> out/timing.log
 for f in $pfile $ifile $cfile $dir/Observe.lean; do [[ -f $f ]] && cp $f out/${f:t}.before || : > out/${f:t}.before; done
 python3 - "$ilog" "$text" <<'PY'
@@ -64,7 +64,7 @@ PY
 }
 restore() {
   for f in $pfile $ifile $cfile $dir/Observe.lean; do cp out/${f:t}.before $f; done
-  lake build serve >/dev/null
+  bazel build //:serve 2>/dev/null
 }
 stop() {
   restore
@@ -73,7 +73,7 @@ stop() {
 }
 
 claude -p --output-format json \
-  --allowedTools "Read" "Glob" "Edit($pfile)" "Write($pfile)" "Edit($ifile)" "Write($ifile)" "Edit($cfile)" "Write($cfile)" "Edit($dir/Observe.lean)" "Bash(lake build serve)" "Bash(.lake/build/bin/serve --check *)" \
+  --allowedTools "Read" "Glob" "Edit($pfile)" "Write($pfile)" "Edit($ifile)" "Write($ifile)" "Edit($cfile)" "Write($cfile)" "Edit($dir/Observe.lean)" "Bash(bazel build //:serve)" "Bash(bazel-bin/serve --check *)" \
   -- "
 You write the spec for a sprout app, $dir, from what the user asks. You don't change the
 app. Another agent changes it to meet the spec, and never sees the user's words: anything
@@ -108,8 +108,8 @@ conflicts with one, revise or remove it, and say which and why.
 
 Say what the user asked for, no more and no less.
 
-Then run: lake build serve
-and: .lake/build/bin/serve --check $dir --limit 10000
+Then run: bazel build //:serve
+and: bazel-bin/serve --check $dir --limit 10000
 Fix any error in your promises. A new promise that the current app breaks is expected.
 
 Finish with your message to the user, in plain words. Either:
@@ -166,7 +166,7 @@ if [[ $only == --spec-only ]]; then
 fi
 
 # Build the app from the spec alone, across the gap.
-bazel build //:${app}_app //:${app}_checker 2>out/bazel.log || stop "The build failed: $(tail -5 out/bazel.log)"
+bazel build //:${app}_app //:serve 2>out/bazel.log || stop "The build failed: $(tail -5 out/bazel.log)"
 rm -f $dir/*.sprout(N)
 tar -xf bazel-bin/${app}_app.tar -C $dir
 cp bazel-bin/${app}_readback.txt out/impl.txt; chmod u+w out/impl.txt
@@ -181,9 +181,9 @@ if head -1 out/impl.txt | grep -q "^CANNOT"; then
   stop "The implementing agent says the spec can't be met: $(tail -n +2 out/impl.txt)"
 fi
 # The spec side checks the evidence itself.
-evidence=$(bazel-bin/${app}_checker --check $dir --limit 10000)
+evidence=$(bazel-bin/serve --check $dir --limit 10000)
 broken=$(echo "$evidence" | grep "^✗" || true)
-lake build serve >/dev/null
+bazel build //:serve 2>/dev/null
 {
   echo "Spec: $(cat out/spec.txt)"
   [[ -n $revised ]] && echo "Implicit spec revised: $(echo $revised | tr '\n' ';')"

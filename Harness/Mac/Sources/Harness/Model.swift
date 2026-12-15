@@ -129,7 +129,7 @@ final class Model: ObservableObject {
     }.sorted()
   }
 
-  var binary: URL { repo.appendingPathComponent(".lake/build/bin/serve") }
+  var binary: URL { repo.appendingPathComponent("bazel-bin/serve") }
 
   func start() {
     lastSeen = latestSourceChange()
@@ -156,7 +156,7 @@ final class Model: ObservableObject {
     let old = server
     Task {
       defer { busy = false }
-      let (code, out) = (try? await background { run(["lake", "build", "serve"], cwd: repo) })
+      let (code, out) = (try? await background { run(["bazel", "build", "//:serve"], cwd: repo) })
         ?? (-1, "build did not run")
       if code != 0 {
         problem = out

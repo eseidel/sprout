@@ -13,10 +13,10 @@ mode=$1; app=$2; checker=$3; out_tar=${4:A}; out_readback=${5:A}; out_json=${6:A
 shift 6; [[ $1 == -- ]] && shift
 work=$(mktemp -d -t sprout-implement)
 for f in "$@"; do
-  [[ $f == $checker ]] && continue
   mkdir -p $work/${f:h}; cp $f $work/$f
 done
-cp $checker $work/serve; chmod +x $work/serve
+print -r -- "#!/bin/zsh
+exec ${(q)checker:A} \"\$@\"" > $work/serve; chmod +x $work/serve
 mkdir -p $work/apps/$app $work/out
 cd $work
 if [[ $mode == fresh ]]; then

@@ -33,7 +33,10 @@ def reply (q : BankRequest) (seed : Nat) : BankReply × Nat := Id.run do
   let (ok, s) := pick seed 6
   if ok == 0 || q.kind == .Transfer then
     return ({ ok := ok != 0, version := 0, today := 0, opening := 0, txns := [] }, s)
-  let (today, s) := pick s 70
+  let (edge, s) := pick s 25
+  let (day, s) := pick s 70
+  -- Now and then a day at the very end of what an Int holds.
+  let today : Int := if edge == 0 then 2147483647 - (day % 3 : Nat) else day
   let (version, s) := pick s 5
   let (opening, s) := amount s
   let (n, s) := pick s 6
@@ -42,7 +45,7 @@ def reply (q : BankRequest) (seed : Nat) : BankReply × Nat := Id.run do
   for _ in [0:n] do
     let (back, s1) := pick s 34
     let (a, s2) := amount s1
-    txns := txns ++ [({ day := (today : Int) - back + 2, amount := a } : Txn)]
+    txns := txns ++ [({ day := today - back + 2, amount := a } : Txn)]
     s := s2
   return ({ ok := true, version := q.since + version, today, opening, txns }, s)
 
@@ -71,7 +74,7 @@ def run (promises : List Promise) (seed n : Nat) : List (String × List String �
         let (k, s) := pick seed w.pending.length
         let (r, s) := reply (w.pending[k]!).2 s
         seed := s
-        path := path ++ [s!"reply #{(w.pending[k]!).1}: {(BankReply.toValue r).show}"]
+        path := path ++ [s!"reply @{k} #{(w.pending[k]!).1}: {(BankReply.toValue r).show}"]
         pure (model.answer w k r)
     match step with
     | .error e => return found ++ [(s!"never_crashes", path, [e])]

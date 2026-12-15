@@ -1,0 +1,24 @@
+#!/bin/zsh
+# Find promises the app breaks, and prove that it breaks them (//:APP_refuted).
+#
+# 1. Run the app's Lean translation on random taps and random replies its servers'
+#    contracts allow, keeping the shortest run that breaks each promise.
+# 2. Turn each run into a theorem: `refuted_<name> : ¬ App.model.Keeps <promise>`, or
+#    `refuted_never_crashes : ¬ App.model.NeverCrashes`, proved by Lean's kernel playing
+#    the run (Sprout.Model.not_keeps). They are checked one at a time, each under a memory
+#    cap: a replay can take 30+ GB (tools/lean/refute.py).
+# 3. apps/APP/Refuted.lean gets the theorems the kernel checked. The rest are listed there
+#    as found by the compiled code only.
+#
+# Counterexamples hold of one version of the code: rerun after every change.
+# Report: out/refuted.txt.
+#
+#     tools/refute APP
+set -e
+cd "${0:A:h}/.."
+app=$1
+[[ -n $app ]] || { echo "usage: tools/refute APP" >&2; exit 2; }
+mkdir -p out
+bazel build //:${app}_refuted 2>out/refute.log || { grep -v "^Analyz\|^Load\|^\[" out/refute.log | tail -30 >&2; exit 1; }
+cp -f bazel-bin/${app}_Refuted.lean apps/$app/Refuted.lean; chmod u+w apps/$app/Refuted.lean
+cat bazel-bin/${app}_refuted.txt | tee out/refuted.txt

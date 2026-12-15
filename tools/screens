@@ -7,7 +7,7 @@ set -e
 cd "${0:A:h}/.."
 app=$1
 # $SERVE is a prebuilt checker (inside a build action); otherwise build it.
-if [[ -z $SERVE ]]; then lake build serve >/dev/null; SERVE=.lake/build/bin/serve; fi
+if [[ -z $SERVE ]]; then bazel build //:serve 2>/dev/null; SERVE=bazel-bin/serve; fi
 $SERVE --screens apps/$app
 python3 - <<'PY'
 import json, struct, zlib

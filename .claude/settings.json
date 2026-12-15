@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "deny": ["Bash(lean *)", "Bash(lake *)", "Bash(leanc *)", "Bash(elan *)"]
+  }
+}

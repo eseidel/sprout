@@ -1,4 +1,4 @@
-.lake/
 out/
 bazel-*
 apps/*-fresh/
+scratch/

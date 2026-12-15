@@ -1,5 +1,10 @@
-# Lean (via elan) and Claude Code live under HOME; actions need to find them.
+common --enable_workspace=false
+startup --host_jvm_args=-Xmx2g
+
+# How much memory Bazel hands out to actions at once. tools/lean/capped enforces it.
+build --local_resources=memory=14336
+
+# Claude Code lives under HOME and needs USER to find its login (//:bank_app, //:bank_fresh).
 build --action_env=HOME
 build --action_env=PATH
-common --enable_workspace=false
 build --action_env=USER

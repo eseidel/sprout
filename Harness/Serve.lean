@@ -1,7 +1,6 @@
 import Sprout
 import apps.Promises
-import apps.Models
-import apps.bank.Fuzz
+import Harness.Load
 
 /-!
 # Harness: the app server
@@ -14,7 +13,6 @@ way. Outside anything proved.
     serve --screens APP_DIR [--limit N]  every distinct screen, to out/screens.json
     serve --replay APP_DIR STEP...  follow the steps (`x,y`, `r:k:i`) and evaluate each promise
     serve --emit APP_DIR NS      print the app as a clean Lean model in namespace NS
-    serve --diff APP_DIR [RUNS] [STEPS]  run the translation and the interpreter side by side
 
 Requests: `reset`, `tap X Y` (a pixel, `y` up), `tick` (time passes at the stand-in
 servers), `reply K I` (answer pending request K
@@ -27,32 +25,6 @@ was.
 -/
 
 open Sprout System
-
-def loadDir (dir : FilePath) (prog : Program) : IO (Except String Program) := do
-  let mut files := #[]
-  for e in ← dir.readDir do
-    if e.path.extension == some "sprout" then files := files.push e.path
-  if files.isEmpty then return .error s!"no .sprout files in {dir}"
-  let mut prog := prog
-  for f in files.qsort (·.toString < ·.toString) do
-    match Parse.parse (← IO.FS.readFile f) with
-    | .ok p => prog := prog.append p
-    | .error e => return .error s!"{f.fileName.getD f.toString}:{e}"
-  return .ok prog
-
-/-- The app in `dir`, plus `servers/<name>/` for each server it uses. -/
-def loadApp (dir : FilePath) : IO (Except String Program) := do
-  match ← loadDir dir {} with
-  | .error e => return .error e
-  | .ok app =>
-    let mut prog := app
-    for s in app.uses do
-      let sdir := dir / ".." / ".." / "servers" / s
-      unless ← sdir.isDir do return .error s!"uses {s}, but there is no servers/{s}"
-      match ← loadDir sdir {} with
-      | .ok sp => prog := prog.append { sp with uses := [] }
-      | .error e => return .error s!"servers/{s}/{e}"
-    return .ok prog
 
 def render (p : Program) (st : Value) : String :=
   match view p st with
@@ -202,35 +174,6 @@ def main (args : List String) : IO UInt32 := do
           IO.println s!"{if q.holds tr then "✓" else "✗"} {q.name}"
         IO.println s!"after {tr.now.did.show}, the screen shows {tr.now.labels.filter (· != "")}"
         return 0
-  | "--diff" :: dir :: rest =>
-    let runs := (rest.head? >>= String.toNat?).getD 1000
-    let steps := (rest[1]? >>= String.toNat?).getD 60
-    match ← loadApp dir with
-    | .error e => IO.eprintln e; return 1
-    | .ok p =>
-      let app := (System.FilePath.mk dir).fileName.getD ""
-      let some diff := Models.diff app | IO.eprintln s!"{app} has no translation"; return 1
-      let mut bad := 0
-      for i in [0:runs] do
-        if let some why := diff p (i * 7919 + 1) steps then
-          bad := bad + 1
-          if bad ≤ 3 then IO.println s!"run {i}: {why}"
-      IO.println s!"{runs} runs of {steps} steps: {bad} differed"
-      return (if bad == 0 then 0 else 1)
-  | ["--fuzz", "bank", runs, steps] =>
-    let mut best : List (String × List String × List String) := []
-    for i in [0:runs.toNat!] do
-      for (n, path, why) in Bank.Fuzz.run Promises.Bank.all (i * 104729 + 7) steps.toNat! do
-        match best.find? (·.1 == n) with
-        | some (_, p, _) => if path.length < p.length then
-            best := best.map fun b => if b.1 == n then (n, path, why) else b
-        | none => best := best ++ [(n, path, why)]
-    for (n, path, why) in best do
-      IO.println s!"✗ {n} after {path.length} steps:"
-      for st in path do IO.println s!"    {st}"
-      IO.println s!"  screen: {why}"
-    IO.println s!"{best.length} promises broken in {runs} runs of {steps} steps"
-    return 0
   | ["--emit", dir, ns] =>
     match ← loadApp dir with
     | .ok p => match Emit.program p ns with
