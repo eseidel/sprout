@@ -1,15 +1,16 @@
 #!/bin/zsh
 # The implementation side of the airgap, run as a Bazel action (//:bank_app).
 #
-#     tools/implement APP CHECKER OUT_TAR OUT_READBACK OUT_JSON -- INPUTS...
+#     tools/implement change|fresh APP CHECKER OUT_TAR OUT_READBACK OUT_JSON -- INPUTS...
 #
-# Copies only the declared inputs (the app's spec, the language docs, the trace helpers
-# and the server contracts) into a fresh directory outside the repo, with the checker,
-# and has an agent write the app there from scratch. The agent may read only that
-# directory: no request, no intent log, no repo, no history, no previous code.
+# Copies only the declared inputs (the app's spec, the language docs, the trace helpers,
+# the server contracts and, for change, the app's current code) into a fresh directory
+# outside the repo, with the checker, and has an agent make the app there meet the spec.
+# The agent may read only that directory: no request, no intent log, no repo, no
+# history. fresh writes the app blind, with no code to start from (//:APP_fresh).
 set -e
-app=$1; checker=$2; out_tar=${3:A}; out_readback=${4:A}; out_json=${5:A}
-shift 5; [[ $1 == -- ]] && shift
+mode=$1; app=$2; checker=$3; out_tar=${4:A}; out_readback=${5:A}; out_json=${6:A}
+shift 6; [[ $1 == -- ]] && shift
 work=$(mktemp -d -t sprout-implement)
 for f in "$@"; do
   [[ $f == $checker ]] && continue
@@ -18,18 +19,25 @@ done
 cp $checker $work/serve; chmod +x $work/serve
 mkdir -p $work/apps/$app $work/out
 cd $work
+if [[ $mode == fresh ]]; then
+  task="You write the sprout app apps/$app from scratch, from its spec alone."
+else
+  task="You change the sprout app in apps/$app so that it meets its spec, the whole of it:
+some of the spec may be new, so check every promise and read every constraint. Keep
+what the spec doesn't mention as it is."
+fi
 spec() { for f in apps/$app/*.lean(N) apps/$app/constraints.md(N); do echo "=== $f ==="; cat $f; done; }
 SERVE=./serve claude -p --output-format json --setting-sources project \
   --allowedTools "Read(./**)" "Glob" "Edit(./apps/$app/**)" "Write(./apps/$app/**)" "Bash(./serve --check *)" "Bash(tools/screens *)" \
   -- "
-You write the sprout app apps/$app from scratch, from its spec alone. The spec is below:
+$task The spec is below:
 the .lean files are promises (Lean predicates over what the app is tapped, sends, gets
 back and shows; checked), and constraints.md says what no promise can check. That's all
 there is to know about what's wanted: build exactly an app that meets it, and decide
 anything it leaves open as a person would expect.
 
 The language: docs/LANGUAGE.md. Trace helpers: Sprout/Trace.lean. The server the app
-talks to: servers/*/contract.sprout. Write the app's .sprout files in apps/$app/.
+talks to: servers/*/contract.sprout. The app's .sprout files go in apps/$app/.
 
 - Use a phone-shaped screen: \`screen 96 160;\`.
 - Make it look decent: clear layout, nothing overlapping, text that fits.
@@ -52,6 +60,12 @@ spec left open and a person might want otherwise, the most important first, nami
 screen by its number in out/screens.png where that helps.
 
 $(spec)" < /dev/null > $out_json
-python3 -c "import json,sys; open(sys.argv[2],'w').write(json.load(open(sys.argv[1])).get('result',''))" $out_json $out_readback
+python3 - $out_json $out_readback <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))
+if r.get('is_error'):
+    sys.exit(f"implement: the agent failed: {r.get('result')}")
+open(sys.argv[2], 'w').write(r.get('result', ''))
+PY
 tar -cf $out_tar -C apps/$app $(cd apps/$app && ls *.sprout(N))
 rm -rf $work

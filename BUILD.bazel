@@ -33,22 +33,32 @@ genrule(
     tags = ["no-sandbox"],
 )
 
-# Bank's code, written from its spec alone.
+IMPLEMENT_INPUTS = BANK_SPEC + [
+    "docs/LANGUAGE.md",
+    "Sprout/Trace.lean",
+    "servers/bank/contract.sprout",
+    "tools/screens",
+    ":bank_checker",
+]
+
+# Bank's code, changed to meet its spec. Inputs: the spec and the current code; never the
+# request, the intent log or history. The same spec and code give the cached result.
 genrule(
     name = "bank_app",
-    srcs = BANK_SPEC + [
-        "docs/LANGUAGE.md",
-        "Sprout/Trace.lean",
-        "servers/bank/contract.sprout",
-        "tools/screens",
-        ":bank_checker",
-    ],
-    outs = [
-        "bank_app.tar",
-        "bank_readback.txt",
-        "bank_agent.json",
-    ],
-    cmd = "$(location tools/implement) bank $(location :bank_checker) $(OUTS) -- $(SRCS)",
+    srcs = IMPLEMENT_INPUTS + glob(["apps/bank/*.sprout"]),
+    outs = ["bank_app.tar", "bank_readback.txt", "bank_agent.json"],
+    cmd = "$(location tools/implement) change bank $(location :bank_checker) $(OUTS) -- $(SRCS)",
+    tools = ["tools/implement"],
+    tags = ["no-sandbox", "requires-network"],
+)
+
+# Bank written blind, from its spec alone: no code. Not part of a change. Run it now and
+# then (tools/audit) to find what the app does that nobody wrote down.
+genrule(
+    name = "bank_fresh",
+    srcs = IMPLEMENT_INPUTS,
+    outs = ["bank_fresh.tar", "bank_fresh_readback.txt", "bank_fresh_agent.json"],
+    cmd = "$(location tools/implement) fresh bank $(location :bank_checker) $(OUTS) -- $(SRCS)",
     tools = ["tools/implement"],
     tags = ["no-sandbox", "requires-network"],
 )

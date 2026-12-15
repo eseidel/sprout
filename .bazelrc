@@ -2,3 +2,4 @@
 build --action_env=HOME
 build --action_env=PATH
 common --enable_workspace=false
+build --action_env=USER

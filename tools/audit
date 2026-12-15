@@ -1,0 +1,33 @@
+#!/bin/zsh
+# Rebuild an app blind, from its spec alone (//:APP_fresh), and compare it with the real
+# one, to find what the real app does that nobody wrote down: implicit constraints the
+# spec should record. Run it now and then, not on every change.
+#
+# Writes out/audit/{real,fresh}.png (every distinct screen of each) and out/audit/report.txt
+# (what differs, as proposed additions to the spec). Nothing is added to the spec: pass
+# the ones you want to tools/change.
+#
+#     tools/audit APP
+set -e
+cd "${0:A:h}/.."
+app=$1
+mkdir -p out/audit
+bazel build //:${app}_fresh 2>out/audit/bazel.log || { tail -20 out/audit/bazel.log; exit 1; }
+rm -rf apps/$app-fresh; mkdir -p apps/$app-fresh
+tar -xf bazel-bin/${app}_fresh.tar -C apps/$app-fresh
+cp bazel-bin/${app}_fresh_readback.txt out/audit/fresh-readback.txt; chmod u+w out/audit/*.txt
+tools/screens $app >/dev/null; cp out/screens.png out/audit/real.png
+tools/screens $app-fresh >/dev/null; cp out/screens.png out/audit/fresh.png
+claude -p --setting-sources project --allowedTools "Read" "Glob" -- "
+Two versions of the app apps/$app: the real one (apps/$app/*.sprout, every distinct screen
+in out/audit/real.png) and one written blind from its spec alone (apps/$app-fresh/*.sprout,
+out/audit/fresh.png). The spec: apps/$app/Promises.lean, Implicit.lean, constraints.md.
+
+Every way the real app differs from the blind one that a user would notice is something
+the real app does that the spec doesn't ask for, so a future change could lose it.
+List them, most noticeable first, each in one line a person could say to ask for it
+(\"the amount buttons are \$1, \$5 and \$25\"), and say for each whether it could be a
+checked promise or only a written constraint. Leave out differences the spec already
+decides, and differences nobody would care about. At most 15 lines.
+" < /dev/null > out/audit/report.txt
+cat out/audit/report.txt
